@@ -1,0 +1,56 @@
+/* layout.css: la app ocupa exactamente la ventana; sin desplazamiento vertical en pantallas de escritorio. */
+.app { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+
+/* ---- Barra superior ---- */
+.navbar {
+  display: flex; align-items: stretch; gap: 28px; height: 44px; padding: 0 var(--pad);
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; font: 600 16px var(--serif); text-decoration: none; }
+.nav-links { display: flex; gap: 20px; }
+.nav-link {
+  display: flex; align-items: center; color: var(--muted); text-decoration: none;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.nav-link:hover { color: var(--fg); }
+.nav-link.active { color: var(--fg); border-bottom-color: var(--accent); }
+.nav-right { margin-left: auto; display: flex; align-items: center; gap: 18px; color: var(--muted); font-size: 12px; }
+.toggle { background: none; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 10px; cursor: pointer; }
+.toggle:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---- Contenedor de páginas (Dash envuelve cada página en dos divs) ---- */
+.page { min-height: 0; overflow: hidden; }
+.page > div { height: 100%; display: flex; flex-direction: column; }
+#_pages_content { flex: 1 1 0; min-height: 0; }
+.view { height: 100%; min-height: 0; padding: var(--pad); }
+
+/* ---- Páginas con mapa: mapa y tabla a la izquierda, estación a la derecha ---- */
+.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px; }
+.col { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+.col-detail { border-left: 0; padding-left: 0; }
+
+/* ---- Inicio ---- */
+.home { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 16px; }
+.intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+.modules { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; min-height: 0; }
+.modules .panel-body { min-height: 0; }
+.modules .fill { min-height: 80px; }
+
+/* ---- Pantallas pequeñas: se permite desplazar ---- */
+@media (max-width: 960px), (max-height: 600px) {
+  html, body { overflow: auto; }
+  .app { height: auto; min-height: 100vh; display: block; }
+  .navbar { flex-wrap: wrap; height: auto; gap: 8px 20px; padding-top: 8px; }
+  .nav-right { margin-left: 0; width: 100%; flex-wrap: wrap; gap: 8px 14px; }
+  .page, #_pages_content { overflow: visible; }
+  .page > div { height: auto; }
+  .view { height: auto; }
+  .split, .modules { grid-template-columns: 1fr; }
+  .home { display: flex; flex-direction: column; }
+  .fill { flex: none; height: 340px; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric:nth-child(odd) { border-left: 0; }
+  .net-body { height: 320px; }
+  .intro { flex-direction: column; align-items: flex-start; }
+  .home-status { text-align: left; }
+}
