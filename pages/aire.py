@@ -1,13 +1,26 @@
 """Aire: mapa del ICA y estadísticos de contaminantes de la estación seleccionada."""
 import dash
-from dash import ALL, Input, Output, callback, ctx, dcc, html
+from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
 
 from src.aqi import aqi_category
 from src.components import (
+    aire_series,
+    aire_stats,
+    fill,
+    heatmap,
+    map_figure,
+    num,
+    panel,
     picked_station,
-    aire_series, aire_stats, fill, heatmap, map_figure, num, panel, station_table,
+    station_table,
 )
-from src.data import ALERT_AQI, DEFAULT_STATION, current_data, latest_rows
+from src.data import (
+    ALERT_AQI,
+    DEFAULT_STATION,
+    current_data,
+    default_station_for,
+    latest_rows,
+)
 
 dash.register_page(__name__, path="/aire", name="Aire", title="Red de monitoreo · Aire", order=2)
 
@@ -40,13 +53,19 @@ def switch_view(*_):
 @callback(
     Output("aire-head", "children"), Output("aire-stats", "children"), Output("aire-notes", "children"),
     Output("aire-map", "figure"), Output("aire-series", "figure"), Output("aire-network", "children"),
-    Input("refresh", "n_intervals"), Input("station", "data"), Input("theme", "data"), Input("aire-view", "data"),
+    Input("refresh", "n_intervals"), Input("station", "data"), Input("region-select", "value"),
+    Input("map-focus", "data"), Input("theme", "data"), Input("aire-view", "data"),
+    State("aire-map", "relayoutData"),
 )
-def update_aire(_, station, theme, view):
-    station = station or DEFAULT_STATION
-    df = current_data()
-    latest = latest_rows(df)
+
+def update_aire(_, station, region, focus, theme, view, relayout):
+    df = current_data(region)
+    station = station or default_station_for(region)
     series = df[df["estacion"] == station]
+    if series.empty:
+        station = default_station_for(region)
+        series = df[df["estacion"] == station]
+    latest = latest_rows(df)
     row = series.iloc[-1]
     cat = aqi_category(row["aqi"])
 
@@ -75,15 +94,47 @@ def update_aire(_, station, theme, view):
                 ["Desv. est.", num(std["aqi"], 0), "", num(std["pm25"]), num(std["pm10"]), num(std["o3"], 0),
                  num(std["no2"])]]
         network = station_table(["Estación", "ICA", "Categoría", "PM2.5", "PM10", "O₃", "NO₂"], records, station, foot, "aire")
-    return (head, aire_stats(series, ALERT_AQI), notes, map_figure(latest, theme, station, "aire"),
+    return (head, aire_stats(series, ALERT_AQI), notes,
+            map_figure(latest, theme, station, "aire", focus, relayout),
             aire_series(df, station, theme), network)
 
 
 @callback(
     Output("station", "data", allow_duplicate=True),
-    Input("aire-map", "clickData"), Input({"type": "st-row", "page": "aire", "name": ALL}, "n_clicks"),
+    Output("map-focus", "data", allow_duplicate=True),
+    Input("aire-map", "clickData"),
+    State("station", "data"),
+    State("map-focus", "data"),
     prevent_initial_call=True,
 )
-def select_station(click, _rows):
-    """Un clic en el mapa o en una fila de la tabla fija la estación (también en las demás páginas)."""
-    return picked_station(click)
+def select_station_map(click, current_station, current_focus):
+    if not click:
+        return no_update, no_update
+    picked = click["points"][0].get("customdata", no_update)
+    if picked is no_update:
+        return no_update, no_update
+    if picked == current_station:
+        seq = (current_focus or {}).get("seq", 0) + 1
+        return picked, {"station": picked, "seq": seq}
+    return picked, no_update
+
+
+@callback(
+    Output("station", "data", allow_duplicate=True),
+    Output("map-focus", "data", allow_duplicate=True),
+    Input({"type": "st-row", "page": "aire", "name": ALL}, "n_clicks"),
+    State("station", "data"),
+    State("map-focus", "data"),
+    prevent_initial_call=True,
+)
+def select_station_table(_rows, current_station, current_focus):
+    trig = ctx.triggered_id
+    if not isinstance(trig, dict) or not ctx.triggered[0]["value"]:
+        return no_update, no_update
+    picked = trig["name"]
+    if picked == current_station:
+        seq = (current_focus or {}).get("seq", 0) + 1
+        return picked, {"station": picked, "seq": seq}
+    return picked, no_update
+
+

@@ -1,13 +1,24 @@
 """Clima: mapa de estaciones y estadísticos de la estación seleccionada."""
 import dash
-import pandas as pd
-from dash import ALL, Input, Output, callback, html
+from dash import ALL, Input, Output, State, callback, ctx, html, no_update
 
 from src.components import (
-    picked_station,
-    clima_series, clima_stats, fill, map_figure, num, panel, station_table,
+    clima_series,
+    clima_stats,
+    fill,
+    map_figure,
+    num,
+    panel,
+    station_table,
 )
-from src.data import CLIMA_ROWS, DEFAULT_STATION, current_data, latest_rows, rain_24h
+from src.data import (
+    CLIMA_ROWS,
+    DEFAULT_REGION,
+    current_data,
+    default_station_for,
+    latest_rows,
+    rain_24h,
+)
 
 dash.register_page(__name__, path="/clima", name="Clima", title="Red de monitoreo · Clima", order=1)
 
@@ -33,13 +44,21 @@ def _coord(v: float) -> str:
 @callback(
     Output("clima-head", "children"), Output("clima-stats", "children"), Output("clima-notes", "children"),
     Output("clima-map", "figure"), Output("clima-series", "figure"), Output("clima-network", "children"),
-    Input("refresh", "n_intervals"), Input("station", "data"), Input("theme", "data"),
+    Input("refresh", "n_intervals"), Input("station", "data"), Input("region-select", "value"),
+    Input("map-focus", "data"), Input("theme", "data"),
+    State("clima-map", "relayoutData")
 )
-def update_clima(_, station, theme):
-    station = station or DEFAULT_STATION
-    df = current_data()
-    latest = latest_rows(df)
+
+
+def update_clima(_, station, region, focus, theme, view, relayout):
+    region = region or DEFAULT_REGION
+    df = current_data(region)
+    station = station or default_station_for(region)
     series = df[df["estacion"] == station]
+    if series.empty:
+        station = default_station_for(region)
+        series = df[df["estacion"] == station]
+    latest = latest_rows(df)
     row = series.iloc[-1]
     rain = rain_24h(df)
     wet = int((series["precip"].iloc[-24:] > 0).sum())
@@ -63,15 +82,45 @@ def update_clima(_, station, theme):
              num(rain.std(ddof=1))]]
     network = station_table(["Estación", "Temp. °C", "Hum. %", "Viento km/h", "Presión hPa", "Lluvia 24 h mm"],
                             records, station, foot, "clima")
-    return (head, clima_stats(series, CLIMA_ROWS), notes, map_figure(latest, theme, station, "clima"),
+    return (head, clima_stats(series, CLIMA_ROWS), notes,
+            map_figure(latest, theme, station, "clima", focus, relayout),
             clima_series(df, station, theme), network)
 
 
 @callback(
     Output("station", "data", allow_duplicate=True),
-    Input("clima-map", "clickData"), Input({"type": "st-row", "page": "clima", "name": ALL}, "n_clicks"),
+    Output("map-focus", "data", allow_duplicate=True),
+    Input("clima-map", "clickData"),
+    State("station", "data"),
+    State("map-focus", "data"),
     prevent_initial_call=True,
 )
-def select_station(click, _rows):
-    """Un clic en el mapa o en una fila de la tabla fija la estación (también en las demás páginas)."""
-    return picked_station(click)
+def select_station_map(click, current_station, current_focus):
+    if not click:
+        return no_update, no_update
+    picked = click["points"][0].get("customdata", no_update)
+    if picked is no_update:
+        return no_update, no_update
+    if picked == current_station:
+        seq = (current_focus or {}).get("seq", 0) + 1
+        return picked, {"station": picked, "seq": seq}
+    return picked, no_update
+
+
+@callback(
+    Output("station", "data", allow_duplicate=True),
+    Output("map-focus", "data", allow_duplicate=True),
+    Input({"type": "st-row", "page": "clima", "name": ALL}, "n_clicks"),
+    State("station", "data"),
+    State("map-focus", "data"),
+    prevent_initial_call=True,
+)
+def select_station_table(_rows, current_station, current_focus):
+    trig = ctx.triggered_id
+    if not isinstance(trig, dict) or not ctx.triggered[0]["value"]:
+        return no_update, no_update
+    picked = trig["name"]
+    if picked == current_station:
+        seq = (current_focus or {}).get("seq", 0) + 1
+        return picked, {"station": picked, "seq": seq}
+    return picked, no_update

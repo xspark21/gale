@@ -1,26 +1,77 @@
 ## Use
 
 ```bash
-uv sync
+uv run src/models/simulacion.py
+uv run src/scripts/comunas.py
 uv run main.py
 ```
 
-# About
+# changes
 
-version preliminar de la tarea 4 por lo que es solo un ejemplo propuesto. como aun estamos escogiendo tema, pensé en hacer una maqueta para poder dar visibilidad a la idea, por lo pronto estoy de acuerdo con que hay que darle un poco mas de vida y color para acentuar informacion importante. lo deje en un estilo minimalista para que sea facil de editar, al menos mentalmente.
+añadi los datos simulados del alonso al proyecto, solo lo coloqué en `src/models/simulacion.py` y eso generó sus archivos pertinentes y luego ajusté esos datos al `src/data.py` para poder usarlos. hice modificaciones en `pages/aire.py`, `pages/clima.py` para que se actualicen a los cambios de region por lo que ahora podemos visualizar a traves de los datos simulados todas las regiones que son los datos base + ruido para que tengan variabilidad.
+
+## mejoras minimas
+
+ahora al hacer click en una comuna se selecciona y al hacer doble click se hace zoom. estoy aun pensando en si hacerlo por comuna o provincias como marga marga etc
+
+# pendiente
+
+- que el mapa tenga zonas de calor en base a la calidad del aire
+- que se pueda expandir tanto el mapa a pantalla completa (del dash) para visualizarlo mejor (si se pueden ver las otras metricas como hover mejor)
+- lo mismo para las tablas, graficos etc pero sin hovers
+- corregir el estilo del boton de seleccionar region
+- cambiar la paleta de colores
+
+# este es el resumen q dio la IA para q sea mas explicito (para otra IA)
+```markdown
+## Cambios recientes (Branch Augusto)
+
+- **Integración del modelo de simulación (`src/models/simulacion.py`):** Se incorporó el script de simulación física (modelo de caja con advección-difusión y *Gradient Boosting*) para generar las series base (`data/datos_simulados.csv`), métricas e importancia de variables.
+- **Adaptación de datos por región (`src/data.py`):** Se conectaron los datos simulados al tablero mediante el catálogo de coordenadas (`data/comunas_chile.csv`), aplicando variabilidad local y ajustes térmicos por latitud para visualizar todas las regiones de Chile bajo demanda sin sobrecargar la memoria.
+- **Navegación global por región (`src/layout.py`, `pages/home.py`, `pages/aire.py`, `pages/clima.py`):** Se agregó un selector global de región en la barra superior que actualiza dinámicamente los indicadores, gráficos, tablas y mapas en todas las vistas.
+
+### Mejoras de interacción
+- **Control de cámara en el mapa (`src/components.py`):** 1 clic selecciona la comuna manteniendo el encuadre y zoom actual del usuario; 2 clics (o el cambio de región) centra suavemente la cámara en la comuna seleccionada. *(Nota: por evaluar si mantener la granularidad a nivel comunal o agrupar por provincias como Marga Marga, Valparaíso, etc.).*
+
+### Pendiente (Próximos pasos)
+- [ ] Agregar capas/zonas de calor (*heatmap* o polígonos coropléticos) en el mapa según el ICA / calidad del aire.
+- [ ] Habilitar expansión a pantalla completa (*fullscreen* / modal) para el mapa (conservando los *tooltips* con el resto de métricas al pasar el cursor).
+- [ ] Habilitar expansión a pantalla completa para tablas y gráficos (sin *hover* intrusivo).
+- [ ] Ajustar los estilos CSS del selector de región (`#region-select`) para integrarlo con los temas claro y oscuro.
+- [ ] Actualizar la paleta de colores general del tablero.
+```
 
 ## structure
 
 ```
-├── assets/css/        # base.css (tokens y tipografía), components.css (paneles, tablas), layout.css (grilla sin scroll)
-├── main.py            # crea la app Dash (use_pages=True)
-├── pages/             # home.py, clima.py, aire.py
-├── src/
-│   ├── aqi.py         # ICA (EPA) y valores guía OMS
-│   ├── stats.py       # medidas de resumen y punto de rocío
-│   ├── components.py  # tablas y figuras (tema claro y oscuro)
-│   ├── data.py        # datos simulados compartidos
-│   └── layout.py      # barra superior, tema y selección de estación
+.
+├── assets
+│   ├── css
+│   └── figs
+├── data
+│   ├── comunas
+│   ├── comunas_chile.csv
+│   ├── datos_simulados.csv
+│   └── importancia_variables.csv
+├── main.py
+├── metricas.json
+├── pages
+│   ├── aire.py
+│   ├── clima.py
+│   ├── home.py
+│   └── __pycache__
+├── __pycache__
+│   └── main.cpython-313.pyc
 ├── pyproject.toml
+├── README.md
+├── src
+│   ├── aqi.py
+│   ├── components.py
+│   ├── data.py
+│   ├── layout.py
+│   ├── models
+│   ├── __pycache__
+│   ├── scripts
+│   └── stats.py
 └── uv.lock
 ```

@@ -157,8 +157,9 @@ def _axes(fig: go.Figure, T: dict) -> None:
     fig.update_yaxes(gridcolor=T["line"], zeroline=False, showline=False, nticks=3,
                      tickfont={"size": 10, "color": T["muted"]})
 
+def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str,
+                focus: dict | None = None, relayout: dict | None = None) -> go.Figure:
 
-def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str) -> go.Figure:
     T = theme_of(theme)
     if mode == "aire":
         values = [f"{int(a)}" for a in latest["aqi"]]
@@ -183,8 +184,39 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         lat=rest["lat"], lon=rest["lon"], mode="markers", marker={"size": 9, "color": T["bg"], "opacity": 1},
         hoverinfo="skip",
     ))
-    fig.update_layout(map={"style": T["map"], "center": {"lat": -33.48, "lon": -70.7}, "zoom": 9.2})
-    return _base(fig, T, {"l": 0, "r": 0, "t": 0, "b": 0})
+
+
+    focus_data = focus if isinstance(focus, dict) else {}
+    target_name = focus_data.get("station")
+    seq = focus_data.get("seq", 0)
+
+    # 1. Por defecto: conservar EXACTAMENTE el zoom y centro que el usuario tiene en pantalla
+    cur_center = (relayout or {}).get("map.center")
+    cur_zoom = (relayout or {}).get("map.zoom")
+
+    # 2. Solo si hubo doble clic o cambio de región (seq > 0 y coincide con selected), mover la cámara
+    if target_name and target_name == selected and seq > 0:
+        sel_row = latest[latest["estacion"] == target_name]
+        if not sel_row.empty:
+            cur_center = {"lat": float(sel_row["lat"].iloc[0]), "lon": float(sel_row["lon"].iloc[0])}
+            cur_zoom = 8.2
+
+    # 3. Si es la carga inicial (aún no hay relayoutData), centrar en la primera comuna de la región
+    if not cur_center or cur_zoom is None:
+        first = latest.iloc[0]
+        cur_center = {"lat": float(first["lat"]), "lon": float(first["lon"])}
+        cur_zoom = 8.2
+
+    _base(fig, T, {"l": 0, "r": 0, "t": 0, "b": 0})
+    fig.update_layout(
+        map={
+            "style": T["map"],
+            "center": cur_center,
+            "zoom": cur_zoom,
+        },
+        uirevision=f"cam-{seq}",
+    )
+    return fig
 
 
 def _rows_figure(n: int, T: dict, x_shared: bool = True) -> go.Figure:
