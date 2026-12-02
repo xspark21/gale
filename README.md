@@ -1,6 +1,8 @@
 ## Use
 
 ```bash
+git switch branch_augusto
+git pull
 uv run src/models/simulacion.py
 uv run main.py
 ```

@@ -1,8 +1,11 @@
 """Componentes reutilizables: tablas, bloques de texto y figuras de Plotly (tema claro y oscuro)."""
 from __future__ import annotations
 
+import json
 import uuid
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from dash import ctx, dcc, html, no_update
@@ -20,6 +23,8 @@ THEMES = {
 }
 FONT = "Source Sans 3, system-ui, sans-serif"
 GRAPH_CONFIG = {"displayModeBar": False, "responsive": True}
+_GEOJSON_PATH = Path("data/comunas_chile.geojson")
+_COMUNAS_GEO = json.loads(_GEOJSON_PATH.read_text(encoding="utf-8")) if _GEOJSON_PATH.exists() else None
 
 
 def theme_of(value: str | None) -> dict:
@@ -182,6 +187,26 @@ def _heat_color(aqi: float) -> str:
         return "rgba(230, 126, 34, 0.26)"   # Dañino grupos sensibles (naranja)
     return "rgba(231, 76, 60, 0.28)"        # Dañino / Alerta (rojo más traslúcido)
 
+import numpy as np
+
+
+def _thermal_grid(latest: pd.DataFrame, n: int = 22) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Interpola un campo continuo de temperatura (IDW) sobre la extensión de la región."""
+    lats = latest["lat"].to_numpy(dtype=float)
+    lons = latest["lon"].to_numpy(dtype=float)
+    temps = latest["temp"].to_numpy(dtype=float)
+
+    # Margen de 0.8° alrededor de la región para cubrir costa y alrededores sin bordes cortados
+    pad = 0.8
+    grid_lat = np.linspace(lats.min() - pad, lats.max() + pad, n)
+    grid_lon = np.linspace(lons.min() - pad, lons.max() + pad, n)
+    glon, glat = np.meshgrid(grid_lon, grid_lat)
+
+    # Interpolación inversa de la distancia (IDW) vectorizada
+    d2 = (glat[..., None] - lats) ** 2 + (glon[..., None] - lons) ** 2 + 1e-4
+    w = 1.0 / d2
+    z = np.sum(w * temps, axis=-1) / np.sum(w, axis=-1)
+    return glat.ravel(), glon.ravel(), z.ravel()
 
 
 def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str,
@@ -227,6 +252,26 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
                 latest["viento"], latest["presion"], latest["aqi"]
             )
         ]
+        if _COMUNAS_GEO is not None:
+            fig.add_trace(go.Choroplethmap(
+                geojson=_COMUNAS_GEO,
+                locations=latest["estacion"],
+                featureidkey="properties.Comuna",
+                z=latest["temp"],
+                zmin=0,
+                zmax=35,
+                colorscale=[
+                    [0.00, "#102a83"],  # <= 0 °C: Azul muy oscuro (helado)
+                    [0.25, "#1f6feb"],  # ~ 9 °C: Azul frío
+                    [0.45, "#38bdf8"],  # ~ 16 °C: Celeste templado
+                    [0.65, "#34d399"],  # ~ 23 °C: Verde agua cálido suave
+                    [0.82, "#f59e0b"],  # ~ 29 °C: Naranja calor
+                    [1.00, "#dc2626"],  # >= 35 °C: Rojo calor extremo
+                ],
+                marker={"opacity": 0.42, "line": {"width": 0.6, "color": T["line"]}},
+                showscale=False,
+                hoverinfo="skip",
+            ))
 
     is_sel = [e == selected for e in latest["estacion"]]
     labels = [f"{e}  {v}" if s else v for e, v, s in zip(latest["estacion"], values, is_sel)]
