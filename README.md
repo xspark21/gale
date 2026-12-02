@@ -2,19 +2,18 @@
 
 ```bash
 uv run src/models/simulacion.py
-uv run src/scripts/comunas.py
 uv run main.py
 ```
 
-# changes
+# branch_augusto cambios
 
-añadi los datos simulados del alonso al proyecto, solo lo coloqué en `src/models/simulacion.py` y eso generó sus archivos pertinentes y luego ajusté esos datos al `src/data.py` para poder usarlos. hice modificaciones en `pages/aire.py`, `pages/clima.py` para que se actualicen a los cambios de region por lo que ahora podemos visualizar a traves de los datos simulados todas las regiones que son los datos base + ruido para que tengan variabilidad.
+añadi los datos simulados del alonso al proyecto, solo lo coloqué en `src/models/simulacion.py` y eso generó sus archivos pertinentes y luego ajusté esos datos al `src/data.py` para poder usarlos. hice modificaciones en `pages/aire.py`, `pages/clima.py` para que se actualicen a los cambios de region por lo que ahora podemos visualizar a traves de los datos simulados todas las regiones que son los datos base + ruido para que tengan variabilidad. no hace falta usar el script de las comunas pq está subido el csv con los datos ya guardados
 
 ## mejoras minimas
 
 ahora al hacer click en una comuna se selecciona y al hacer doble click se hace zoom. estoy aun pensando en si hacerlo por comuna o provincias como marga marga etc
 
-# pendiente
+## pendiente
 
 - que el mapa tenga zonas de calor en base a la calidad del aire
 - que se pueda expandir tanto el mapa a pantalla completa (del dash) para visualizarlo mejor (si se pueden ver las otras metricas como hover mejor)
@@ -22,7 +21,8 @@ ahora al hacer click en una comuna se selecciona y al hacer doble click se hace 
 - corregir el estilo del boton de seleccionar region
 - cambiar la paleta de colores
 
-# este es el resumen q dio la IA para q sea mas explicito (para otra IA)
+### este es el resumen q dio la IA para q sea mas explicito (para otra IA)
+
 ```markdown
 ## Cambios recientes (Branch Augusto)
 
@@ -75,3 +75,8 @@ ahora al hacer click en una comuna se selecciona y al hacer doble click se hace 
 │   └── stats.py
 └── uv.lock
 ```
+
+# Referencias
+
+- División comunal: polígonos de las comunas de Chile, https://www.bcn.cl/siit/mapas_vectoriales
+

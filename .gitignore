@@ -1,5 +1,5 @@
 __pycache__
-
 *.csv
+!data/comunas_chile.csv
 figs/
-
+data/comunas/

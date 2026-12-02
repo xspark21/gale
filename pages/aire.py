@@ -11,12 +11,10 @@ from src.components import (
     map_figure,
     num,
     panel,
-    picked_station,
     station_table,
 )
 from src.data import (
     ALERT_AQI,
-    DEFAULT_STATION,
     current_data,
     default_station_for,
     latest_rows,
