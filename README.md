@@ -17,9 +17,9 @@ ahora al hacer click en una comuna se selecciona y al hacer doble click se hace 
 
 ## pendiente
 
-- que el mapa tenga zonas de calor en base a la calidad del aire
-- que se pueda expandir tanto el mapa a pantalla completa (del dash) para visualizarlo mejor (si se pueden ver las otras metricas como hover mejor)
-- lo mismo para las tablas, graficos etc pero sin hovers
+- [x] que el mapa tenga zonas de calor en base a la calidad del aire (por mejorar precision)
+- [x] que se pueda expandir tanto el mapa a pantalla completa (del dash) para visualizarlo mejor (si se pueden ver las otras metricas como hover mejor [aun no se pueden ver las metricas como hovers o tooltips como se llamen]) 
+- [x] lo mismo para las tablas, graficos etc pero sin hovers
 - [x] corregir el estilo del boton de seleccionar region
 - cambiar la paleta de colores
 
@@ -35,12 +35,15 @@ ahora al hacer click en una comuna se selecciona y al hacer doble click se hace 
 ### Mejoras de interacción
 - **Control de cámara en el mapa (`src/components.py`):** 1 clic selecciona la comuna manteniendo el encuadre y zoom actual del usuario; 2 clics (o el cambio de región) centra suavemente la cámara en la comuna seleccionada. *(Nota: por evaluar si mantener la granularidad a nivel comunal o agrupar por provincias como Marga Marga, Valparaíso, etc.).*
 
-### Pendiente (Próximos pasos)
-- [ ] Agregar capas/zonas de calor (*heatmap* o polígonos coropléticos) en el mapa según el ICA / calidad del aire.
-- [ ] Habilitar expansión a pantalla completa (*fullscreen* / modal) para el mapa (conservando los *tooltips* con el resto de métricas al pasar el cursor).
-- [ ] Habilitar expansión a pantalla completa para tablas y gráficos (sin *hover* intrusivo).
-- [ ] Ajustar los estilos CSS del selector de región (`#region-select`) para integrarlo con los temas claro y oscuro.
-- [ ] Actualizar la paleta de colores general del tablero.
+## Estado de tareas (UI y Mapa)
+
+- [~] **Mapa de calor (ICA):** Implementado, pero falta mejorar su precisión visual/espacial (ajustar radio, opacidad o transición a polígonos coropléticos por comuna/provincia).
+- [~] **Pantalla completa en mapa + Tooltips enriquecidos:** Expansión lista, pero falta agregar métricas secundarias en el `hovertemplate` (temperatura, viento, humedad, etc.) al pasar el cursor.
+- [x] **Pantalla completa en gráficos y tablas:** Implementado (sin tooltips extra requeridos).
+- [x] **Estilo del selector de región:** Corregido en la barra superior.
+- [ ] **Paleta de colores:** Pendiente actualizar los colores globales del dashboard y escalas de los gráficos.
+
+
 ```
 
 ## structure

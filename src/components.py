@@ -187,8 +187,6 @@ def _heat_color(aqi: float) -> str:
         return "rgba(230, 126, 34, 0.26)"   # Dañino grupos sensibles (naranja)
     return "rgba(231, 76, 60, 0.28)"        # Dañino / Alerta (rojo más traslúcido)
 
-import numpy as np
-
 
 def _thermal_grid(latest: pd.DataFrame, n: int = 22) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Interpola un campo continuo de temperatura (IDW) sobre la extensión de la región."""
