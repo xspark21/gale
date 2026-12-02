@@ -40,17 +40,15 @@ layout = html.Div(className="view split", children=[
 def _coord(v: float) -> str:
     return num(v, 4)
 
-
 @callback(
     Output("clima-head", "children"), Output("clima-stats", "children"), Output("clima-notes", "children"),
     Output("clima-map", "figure"), Output("clima-series", "figure"), Output("clima-network", "children"),
     Input("refresh", "n_intervals"), Input("station", "data"), Input("region-select", "value"),
     Input("map-focus", "data"), Input("theme", "data"),
-    State("clima-map", "relayoutData")
+    State("clima-map", "relayoutData"),
 )
 
-
-def update_clima(_, station, region, focus, theme, view, relayout):
+def update_clima(_, station, region, focus, theme, relayout):
     region = region or DEFAULT_REGION
     df = current_data(region)
     station = station or default_station_for(region)
