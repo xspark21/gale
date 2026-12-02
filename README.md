@@ -26,22 +26,20 @@ ahora al hacer click en una comuna se selecciona y al hacer doble click se hace 
 ### este es el resumen q dio la IA para q sea mas explicito (para otra IA)
 
 ```markdown
-## Cambios recientes (Branch Augusto)
+## Contexto del Proyecto (Branch Augusto - Dashboard Ambiental Chile)
 
-- **Integración del modelo de simulación (`src/models/simulacion.py`):** Se incorporó el script de simulación física (modelo de caja con advección-difusión y *Gradient Boosting*) para generar las series base (`data/datos_simulados.csv`), métricas e importancia de variables.
-- **Adaptación de datos por región (`src/data.py`):** Se conectaron los datos simulados al tablero mediante el catálogo de coordenadas (`data/comunas_chile.csv`), aplicando variabilidad local y ajustes térmicos por latitud para visualizar todas las regiones de Chile bajo demanda sin sobrecargar la memoria.
-- **Navegación global por región (`src/layout.py`, `pages/home.py`, `pages/aire.py`, `pages/clima.py`):** Se agregó un selector global de región en la barra superior que actualiza dinámicamente los indicadores, gráficos, tablas y mapas en todas las vistas.
+### Arquitectura y avances implementados
+- **Simulación (`src/models/simulacion.py`):** Modelo físico de caja (advección-difusión) + *Gradient Boosting* que genera `data/datos_simulados.csv`, métricas e importancia de variables.
+- **Capa de datos (`src/data.py`):** Cruce de datos simulados con el catálogo `data/comunas_chile.csv`, aplicando variabilidad local y gradiente térmico por latitud para renderizar cualquier región de Chile bajo demanda.
+- **Navegación y UI (`src/layout.py`, `pages/home.py`, `pages/aire.py`, `pages/clima.py`):** 
+  - Selector global de región en el navbar (con estilos corregidos) que actualiza KPIs, gráficos, tablas y mapas.
+  - Modal/expansión a pantalla completa habilitada para mapas, gráficos y tablas.
+- **Interacción en mapa (`src/components.py`):** 1 clic selecciona la comuna conservando el zoom/encuadre; 2 clics (o cambio de región) centra la cámara en la comuna. *(En evaluación: mantener nivel comunal vs. agrupar por provincias, ej. Valparaíso, Marga Marga).*
 
-### Mejoras de interacción
-- **Control de cámara en el mapa (`src/components.py`):** 1 clic selecciona la comuna manteniendo el encuadre y zoom actual del usuario; 2 clics (o el cambio de región) centra suavemente la cámara en la comuna seleccionada. *(Nota: por evaluar si mantener la granularidad a nivel comunal o agrupar por provincias como Marga Marga, Valparaíso, etc.).*
-
-## Estado de tareas (UI y Mapa)
-
-- [~] **Mapa de calor (ICA):** Implementado, pero falta mejorar su precisión visual/espacial (ajustar radio, opacidad o transición a polígonos coropléticos por comuna/provincia).
-- [~] **Pantalla completa en mapa + Tooltips enriquecidos:** Expansión lista, pero falta agregar métricas secundarias en el `hovertemplate` (temperatura, viento, humedad, etc.) al pasar el cursor.
-- [x] **Pantalla completa en gráficos y tablas:** Implementado (sin tooltips extra requeridos).
-- [x] **Estilo del selector de región:** Corregido en la barra superior.
-- [ ] **Paleta de colores:** Pendiente actualizar los colores globales del dashboard y escalas de los gráficos.
+### Tareas pendientes (Foco técnico para el siguiente paso)
+1. **Mejorar precisión del mapa de calor (ICA):** Refinar la capa actual en Plotly (`Densitymapbox` / `Choroplethmapbox`) ajustando el `radius`, `opacity` y rangos de color según la norma chilena de calidad del aire (ICA), o evaluar el paso a polígonos GeoJSON si están disponibles.
+2. **Tooltips enriquecidos en el mapa:** Configurar `customdata` y `hovertemplate` en la traza del mapa (especialmente útil en vista de pantalla completa) para mostrar métricas adicionales al hacer hover (ej. MP2.5, MP10, temperatura, humedad, viento) sin saturar la interfaz.
+3. **Nueva paleta de colores:** Estandarizar una paleta cromática coherente en `src/layout.py` y `src/components.py` (escalas continuas/discretas para ICA y variables climáticas, fondos, tarjetas y acentos).
 
 
 ```
