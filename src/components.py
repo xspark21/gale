@@ -1,6 +1,8 @@
 """Componentes reutilizables: tablas, bloques de texto y figuras de Plotly (tema claro y oscuro)."""
 from __future__ import annotations
 
+import uuid
+
 import pandas as pd
 import plotly.graph_objects as go
 from dash import ctx, dcc, html, no_update
@@ -40,15 +42,29 @@ def signed(v: float, d: int = 1) -> str:
 # ---------------------------------------------------------------------------
 # Estructura
 # ---------------------------------------------------------------------------
+# En src/components.py: modifica la función panel() para incluir el botón de expandir ⤢
 def panel(title, children, sub: str | None = None, actions=None, cls: str = "") -> html.Section:
+    uid = str(uuid.uuid4())[:8]
     head = [html.H2(title, className="panel-title")]
     if sub:
         head.append(html.P(sub, className="panel-sub"))
-    header = html.Div([html.Div(head, className="panel-heading"),
-                       html.Div(actions, className="panel-actions") if actions is not None else None],
-                      className="panel-head")
-    return html.Section([header, html.Div(children, className="panel-body")], className=f"panel {cls}".strip())
 
+    expand_btn = html.Button("⤢", id={"type": "expand-btn", "id": uid}, className="expand-btn",
+                             title="Expandir panel", n_clicks=0, type="button")
+    act_children = []
+    if actions is not None:
+        act_children.extend(actions if isinstance(actions, list) else [actions])
+    act_children.append(expand_btn)
+
+    header = html.Div(
+        [html.Div(head, className="panel-heading"), html.Div(act_children, className="panel-actions")],
+        className="panel-head",
+    )
+    return html.Section(
+        [header, html.Div(children, className="panel-body")],
+        id={"type": "panel-box", "id": uid},
+        className=f"panel {cls}".strip(),
+    )
 
 def fill(graph_id: str | None = None, figure: go.Figure | None = None) -> html.Div:
     """Gráfico que ocupa todo el alto disponible del contenedor."""
@@ -157,22 +173,64 @@ def _axes(fig: go.Figure, T: dict) -> None:
     fig.update_yaxes(gridcolor=T["line"], zeroline=False, showline=False, nticks=3,
                      tickfont={"size": 10, "color": T["muted"]})
 
-def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str,
-                focus: dict | None = None, relayout: dict | None = None) -> go.Figure:
+def _heat_color(aqi: float) -> str:
+    if aqi <= 50:
+        return "rgba(46, 204, 113, 0.16)"   # Bueno (verde)
+    if aqi <= 100:
+        return "rgba(241, 196, 15, 0.22)"   # Moderado (amarillo)
+    if aqi <= 150:
+        return "rgba(230, 126, 34, 0.26)"   # Dañino grupos sensibles (naranja)
+    return "rgba(231, 76, 60, 0.28)"        # Dañino / Alerta (rojo más traslúcido)
 
+
+
+def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str,
+               focus: dict | None = None, relayout: dict | None = None) -> go.Figure:
     T = theme_of(theme)
+    fig = go.Figure()
+
     if mode == "aire":
         values = [f"{int(a)}" for a in latest["aqi"]]
-        hover = [f"<b>{e}</b><br>ICA {int(a)}, {aqi_category(a)['label']}<br>PM2.5 {p:.1f} µg/m³"
-                 for e, a, p in zip(latest["estacion"], latest["aqi"], latest["pm25"])]
+        # Hover completo con calidad del aire + variables meteorológicas
+        hover = [
+            f"<b>{e}</b><br>"
+            f"ICA: <b>{int(a)}</b> ({aqi_category(a)['label']})<br>"
+            f"PM2.5: {p25:.1f} µg/m³ · PM10: {p10:.1f} µg/m³<br>"
+            f"O₃: {o3:.0f} µg/m³ · NO₂: {no2:.1f} µg/m³<br>"
+            f"Temp: {t:.1f} °C · Hum: {h:.0f}% · Viento: {w:.0f} km/h"
+            for e, a, p25, p10, o3, no2, t, h, w in zip(
+                latest["estacion"], latest["aqi"], latest["pm25"], latest["pm10"],
+                latest["o3"], latest["no2"], latest["temp"], latest["humedad"], latest["viento"]
+            )
+        ]
+        # Zonas de calor ligeras (halos radiales por estación según ICA, 0 lag en WebGL)
+        fig.add_trace(go.Scattermap(
+            lat=latest["lat"],
+            lon=latest["lon"],
+            mode="markers",
+            marker={
+                "size": [min(95, max(42, a * 0.65)) for a in latest["aqi"]],
+                "color": [_heat_color(a) for a in latest["aqi"]],
+                "opacity": 1,
+            },
+            hoverinfo="skip",
+        ))
     else:
         values = [f"{t:.1f}°" for t in latest["temp"]]
-        hover = [f"<b>{e}</b><br>{t:.1f} °C, humedad {h:.0f} %, viento {w:.0f} km/h"
-                 for e, t, h, w in zip(latest["estacion"], latest["temp"], latest["humedad"], latest["viento"])]
+        hover = [
+            f"<b>{e}</b><br>"
+            f"Temp: <b>{t:.1f} °C</b> · Humedad: {h:.0f}%<br>"
+            f"Viento: {w:.0f} km/h · Presión: {pr:.1f} hPa<br>"
+            f"ICA: {int(a)} ({aqi_category(a)['label']})"
+            for e, t, h, w, pr, a in zip(
+                latest["estacion"], latest["temp"], latest["humedad"],
+                latest["viento"], latest["presion"], latest["aqi"]
+            )
+        ]
+
     is_sel = [e == selected for e in latest["estacion"]]
     labels = [f"{e}  {v}" if s else v for e, v, s in zip(latest["estacion"], values, is_sel)]
 
-    fig = go.Figure()
     fig.add_trace(go.Scattermap(
         lat=latest["lat"], lon=latest["lon"], mode="markers+text", customdata=latest["estacion"],
         marker={"size": [20 if s else 16 for s in is_sel], "color": T["accent"], "opacity": 1},
@@ -185,23 +243,19 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         hoverinfo="skip",
     ))
 
-
     focus_data = focus if isinstance(focus, dict) else {}
     target_name = focus_data.get("station")
     seq = focus_data.get("seq", 0)
 
-    # 1. Por defecto: conservar EXACTAMENTE el zoom y centro que el usuario tiene en pantalla
     cur_center = (relayout or {}).get("map.center")
     cur_zoom = (relayout or {}).get("map.zoom")
 
-    # 2. Solo si hubo doble clic o cambio de región (seq > 0 y coincide con selected), mover la cámara
     if target_name and target_name == selected and seq > 0:
         sel_row = latest[latest["estacion"] == target_name]
         if not sel_row.empty:
             cur_center = {"lat": float(sel_row["lat"].iloc[0]), "lon": float(sel_row["lon"].iloc[0])}
             cur_zoom = 8.2
 
-    # 3. Si es la carga inicial (aún no hay relayoutData), centrar en la primera comuna de la región
     if not cur_center or cur_zoom is None:
         first = latest.iloc[0]
         cur_center = {"lat": float(first["lat"]), "lon": float(first["lon"])}
@@ -209,11 +263,7 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
 
     _base(fig, T, {"l": 0, "r": 0, "t": 0, "b": 0})
     fig.update_layout(
-        map={
-            "style": T["map"],
-            "center": cur_center,
-            "zoom": cur_zoom,
-        },
+        map={"style": T["map"], "center": cur_center, "zoom": cur_zoom},
         uirevision=f"cam-{seq}",
     )
     return fig

@@ -18,7 +18,7 @@ ahora al hacer click en una comuna se selecciona y al hacer doble click se hace 
 - que el mapa tenga zonas de calor en base a la calidad del aire
 - que se pueda expandir tanto el mapa a pantalla completa (del dash) para visualizarlo mejor (si se pueden ver las otras metricas como hover mejor)
 - lo mismo para las tablas, graficos etc pero sin hovers
-- corregir el estilo del boton de seleccionar region
+- [x] corregir el estilo del boton de seleccionar region
 - cambiar la paleta de colores
 
 ### este es el resumen q dio la IA para q sea mas explicito (para otra IA)

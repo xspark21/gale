@@ -55,7 +55,6 @@ def navbar() -> html.Header:
                 searchable=True,
                 persistence=True,
                 persistence_type="session",
-                style={"width": "220px", "color": "#111", "fontSize": "13px"},
             ),
             html.Span(id="stamp"),
             html.Span("Datos simulados"),
@@ -115,3 +114,25 @@ def update_stamp(_, region):
 def highlight_active_link(pathname):
     paths = [o["id"]["path"] for o in ctx.outputs_list]
     return ["nav-link active" if p == (pathname or "/") else "nav-link" for p in paths]
+
+from dash import MATCH  # agrégalo a tus imports de dash
+
+clientside_callback(
+    """
+    function(n, cls) {
+        if (!n) return [window.dash_clientside.no_update, window.dash_clientside.no_update];
+        const isExp = !(cls || '').includes('is-expanded');
+        const nextCls = isExp ? (cls + ' is-expanded').trim() : cls.replace('is-expanded', '').trim();
+        requestAnimationFrame(() => {
+            const plot = document.querySelector('.panel.is-expanded .js-plotly-plot');
+            if (plot && window.Plotly) window.Plotly.Plots.resize(plot);
+        });
+        return [nextCls, isExp ? '✕' : '⤢'];
+    }
+    """,
+    Output({"type": "panel-box", "id": MATCH}, "className"),
+    Output({"type": "expand-btn", "id": MATCH}, "children"),
+    Input({"type": "expand-btn", "id": MATCH}, "n_clicks"),
+    State({"type": "panel-box", "id": MATCH}, "className"),
+    prevent_initial_call=True,
+)
