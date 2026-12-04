@@ -1,6 +1,6 @@
 [project]
 name = "tablero-clima"
-version = "0.1.0"
+version = "0.2.1"
 description = "Tablero de mando en Dash para monitoreo climatológico y control de calidad del aire"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -77,6 +77,13 @@ IDW_POWER = 2
 
 NUMERIC = ["temp", "humedad", "rocio", "viento", "precip", "presion",
            "pm25", "pm10", "o3", "no2", "so2", "co", "aqi"]
+
+_EMPTY_COLS = ["timestamp", "estacion", "region", "lat", "lon",
+               "temp", "humedad", "viento", "viento_dir", "precip", "presion",
+               "pm25", "pm10", "o3", "no2", "so2", "co",
+               "rocio", "aqi", "has_station", "nearest_station", "nearest_km",
+               "sim_col", "escala", "lat_offset"]
+
 HOURS = 48
 ALERT_AQI = 100
 
@@ -229,6 +236,7 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
     rng = np.random.default_rng(abs(hash(region)) % (2**32))
     frames = []
 
+    # --- Estaciones reales ---
     for _, row in subset.iterrows():
         if not has_station(row["estacion"]):
             continue
@@ -236,7 +244,6 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
         if col_sim not in raw.columns:
             continue
 
-        # Semilla espacial determinista por comuna (independiente de hash aleatorio de Python)
         spatial = ((sum(ord(c) for c in row["estacion"]) % 100) / 100.0) - 0.5
 
         local_scale = rng.uniform(0.85, 1.20)
@@ -245,7 +252,6 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
         temp = raw["T"].to_numpy() + lat_offset + rng.normal(0, 0.3, len(raw))
         hum = np.clip(raw["RH"].to_numpy() - lat_offset * 1.5 + rng.normal(0, 1.5, len(raw)), 15, 100)
 
-        # Viento: base + gradiente costa/interior + gradiente norte/sur + ruido espacial + ruido temporal
         lat_grad = (row["lat"] + 33.0) * 0.5
         lon_grad = (row["lon"] + 71.0) * 0.3
         wind = np.clip(
@@ -254,7 +260,6 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
             + rng.normal(0, 1.5, len(raw)),
             0, None,
         )
-        # Dirección "desde": SW dominante con variación espacial y diurna
         viento_dir = np.clip(
             240 + 30 * np.sin(hour / 24 * 2 * np.pi)
             + 45 * spatial
@@ -278,6 +283,11 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
             "no2": np.clip(12 + 0.45 * pm25 + rng.normal(0, 3, len(raw)), 2, None),
             "so2": np.clip(5 + 0.08 * pm25 + rng.normal(0, 1, len(raw)), 0.5, None),
             "co": np.clip(0.4 + 0.02 * pm25 + rng.normal(0, 0.1, len(raw)), 0.1, None),
+            # --- trazabilidad ---
+            "sim_col": col_sim,
+            "escala": float(local_scale),
+            "lat_offset": float(lat_offset),
+            # --- metadatos de origen ---
             "has_station": True,
             "nearest_station": row["estacion"],
             "nearest_km": 0.0,
@@ -285,6 +295,7 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
 
     stations_df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
+    # --- Comunas sin estación: IDW + viento/lluvia ---
     if not stations_df.empty:
         st_names = stations_df["estacion"].unique().tolist()
         st_coords = (stations_df[stations_df["timestamp"] == times[0]]
@@ -326,6 +337,8 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
             cos_m = np.sum(w * np.cos(np.radians(wd_mat)), axis=-1)
             viento_dir_idw = (np.degrees(np.arctan2(sin_m, cos_m)) + 360) % 360
 
+            lat_offset = (row["lat"] + 33.0) * 0.45
+
             frames.append(pd.DataFrame({
                 "timestamp": times,
                 "estacion": row["estacion"],
@@ -340,6 +353,11 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
                 "no2": np.clip(12 + 0.45 * pm25_mod, 2, None),
                 "so2": np.clip(5 + 0.08 * pm25_mod, 0.5, None),
                 "co": np.clip(0.4 + 0.02 * pm25_mod, 0.1, None),
+                # --- trazabilidad ---
+                "sim_col": "IDW",
+                "escala": 1.0,
+                "lat_offset": float(lat_offset),
+                # --- metadatos de origen ---
                 "has_station": False,
                 "nearest_station": st_names[nearest_idx],
                 "nearest_km": float(d_km[nearest_idx]),
@@ -352,12 +370,12 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
     df["rocio"] = dew_point(df["temp"], df["humedad"])
     df["aqi"] = df["pm25"].apply(pm25_to_aqi)
     return df
-
 def current_data(region: str = DEFAULT_REGION) -> pd.DataFrame:
     return load_data(datetime.now().replace(second=0, microsecond=0).isoformat(), region=region)
 
-def country_data() -> pd.DataFrame:
-    minute_key = datetime.now().replace(second=0, microsecond=0).isoformat()
+@lru_cache(maxsize=2)
+def country_data(minute_key: str) -> pd.DataFrame:
+    """Todas las regiones concatenadas, usando el mismo minuto para el caché."""
     frames = []
     for region in REGIONES:
         df = load_data(minute_key, region=region)

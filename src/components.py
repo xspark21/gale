@@ -11,7 +11,7 @@ import plotly.graph_objects as go
 from dash import ctx, dcc, html, no_update
 from plotly.subplots import make_subplots
 
-from src.aqi import POLLUTANTS, aqi_category
+from src.aqi import POLLUTANTS
 from src.stats import summarize
 
 THEMES = {
@@ -25,48 +25,45 @@ GRAPH_CONFIG = {"displayModeBar": False, "responsive": True}
 _GEOJSON_PATH = Path("data/comunas_chile.geojson")
 _COMUNAS_GEO = json.loads(_GEOJSON_PATH.read_text(encoding="utf-8")) if _GEOJSON_PATH.exists() else None
 
-
 def theme_of(value: str | None) -> dict:
     return THEMES.get(value or "light", THEMES["light"])
 
-
-# ---------------------------------------------------------------------------
-# Formato
-# ---------------------------------------------------------------------------
 def num(v: float, d: int = 1) -> str:
     return f"{v:.{d}f}".replace("-", "\u2212")
-
 
 def signed(v: float, d: int = 1) -> str:
     if round(v, d) == 0:
         return num(0, d)
     return f"{v:+.{d}f}".replace("-", "\u2212")
 
+def dual(brief, tech) -> html.Span:
+    return html.Span([html.Span(brief, className="brief"), html.Span(tech, className="tech")])
 
-# ---------------------------------------------------------------------------
-# Ayuda contextual
-# ---------------------------------------------------------------------------
+def dn(v: float, d: int = 3) -> html.Span:
+    return html.Span(num(v, d), className="tech")
+
+def ds(v: float, d: int = 3) -> html.Span:
+    return html.Span(signed(v, d), className="tech")
+
+def st_href(page: str, name: str) -> str:
+    return f"/{page}?est={name}"
+
+def st_link(page: str, name: str, text: str | None = None) -> dcc.Link:
+    return dcc.Link(text or name, href=st_href(page, name), className="st-link")
+
 def info_icon(text: str, uid: str) -> html.Span:
-    """Icono 'i'. Al hacer clic, ancla el tooltip (cierre con Escape)."""
-    return html.Span("i", className="info-icon", title=text,
-                     **{"data-help": text, "aria-label": "Más información"})
-
+    return html.Span("i", className="info-icon", title=text, **{"data-help": text, "aria-label": "Más información"})
 
 def _attr_help(text: str | None) -> dict:
     return {"data-help": text} if text else {}
 
-
 def _header_cell(i: int, h) -> html.Th:
     if isinstance(h, tuple):
-        label, help_text = h
-        return html.Th(html.Span(label, **{"data-help": help_text}),
-                       className="" if i == 0 else "num")
+        label, kind = h[0], h[1] if len(h) > 1 else ""
+        cls_name = ("" if i == 0 else "num") + (" tech" if kind == "tech" else "")
+        return html.Th(label, className=cls_name.strip())
     return html.Th(h, className="" if i == 0 else "num")
 
-
-# ---------------------------------------------------------------------------
-# Estructura
-# ---------------------------------------------------------------------------
 def panel(title, children, sub: str | None = None, actions=None, cls: str = "",
           help_text: str | None = None) -> html.Section:
     uid = str(uuid.uuid4())[:8]
@@ -92,6 +89,7 @@ def panel(title, children, sub: str | None = None, actions=None, cls: str = "",
         id={"type": "panel-box", "id": uid},
         className=f"panel {cls}".strip(),
     )
+
 def fill(graph_id: str | None = None, figure: go.Figure | None = None) -> html.Div:
     kwargs = {"id": graph_id} if graph_id else {}
     if figure is not None:
@@ -102,72 +100,93 @@ def fill(graph_id: str | None = None, figure: go.Figure | None = None) -> html.D
         className="fill",
     )
 
-
-def metric(label: str, value: str, foot: str | None = None, help_text: str | None = None) -> html.Div:
-    uid = str(uuid.uuid4())[:8]
-    label_row = [html.Span(label, className="metric-label")]
-    if help_text:
-        label_row.append(info_icon(help_text, uid))
-    return html.Div([
-        html.Div(label_row, className="metric-label-row"),
+def metric(label: str, value: str, foot: str | None = None, href: str | None = None, tip: str | None = None) -> html.Div:
+    inner = html.Div([
+        html.Div([html.Span(label, className="metric-label"), html.Span("→", className="metric-go")], className="metric-label-row"),
         html.Span(value, className="metric-value"),
         html.Span(foot, className="metric-foot") if foot else None,
-    ], className="metric", **(_attr_help(help_text) if help_text else {}))
-
+    ], className="metric", **({"data-tip": tip} if tip else {}))
+    if href:
+        return dcc.Link(inner, href=href, className="metric-cell")
+    return html.Div(inner, className="metric-cell")
 
 def pairs(items: list[tuple[str, str]]) -> html.Dl:
     out = []
-    for k, v in items:
-        out += [html.Dt(k), html.Dd(v)]
+    for item in items:
+        k, v = item[0], item[1]
+        is_tech = len(item) > 2 and item[2] == "tech"
+        cls = "tech" if is_tech else ""
+        out += [html.Dt(k, className=cls), html.Dd(v, className=cls)]
     return html.Dl(out, className="pairs")
 
-
 def table(header: list, rows: list[list], foot: list[list] | None = None, cls: str = "") -> html.Div:
-    """Tabla de datos. Header acepta strings o tuplas (label, help_text)."""
-    head = html.Thead(html.Tr([_header_cell(i, h) for i, h in enumerate(header)]))
-
-    def cell(tag, i, c):
-        return tag(c, className="" if i == 0 else "num")
-    body = html.Tbody([html.Tr([cell(html.Td, i, c) for i, c in enumerate(r)]) for r in rows])
+    def is_tech(h): return isinstance(h, tuple) and len(h) > 1 and h[1] == "tech"
+    
+    head = html.Thead(html.Tr([
+        html.Th(h[0] if is_tech(h) else h, className=("num tech" if is_tech(h) else "num") if i > 0 else ("tech" if is_tech(h) else ""))
+        for i, h in enumerate(header)
+    ]))
+    body = html.Tbody([
+        html.Tr([
+            html.Td(c, className=(("num " if i > 0 else "") + ("tech" if is_tech(h) else "")).strip())
+            for i, (h, c) in enumerate(zip(header, r))
+        ]) for r in rows
+    ])
     parts = [head, body]
     if foot:
-        parts.append(html.Tfoot([html.Tr([cell(html.Td, i, c) for i, c in enumerate(r)]) for r in foot]))
+        parts.append(html.Tfoot([
+            html.Tr([
+                html.Td(c, className=(("num " if i > 0 else "") + ("tech" if is_tech(h) else "")).strip())
+                for i, (h, c) in enumerate(zip(header, r))
+            ]) for r in foot
+        ]))
     return html.Div(html.Table(parts, className=f"data {cls}".strip()), className="table-wrap")
 
-
 def station_table(header: list, records: list[tuple[str, list]], selected: str | None,
-                  foot: list[list] | None = None, page: str = "") -> html.Div:
-    head = html.Thead(html.Tr([_header_cell(i, h) for i, h in enumerate(header)]))
-    rows = [html.Tr([html.Td(c, className="" if i == 0 else "num") for i, c in enumerate(cells)],
-                    id={"type": "st-row", "page": page, "name": name}, n_clicks=0,
-                    className="pick selected" if name == selected else "pick",
-                    title=f"Abrir detalle de {name}")
-            for name, cells in records]
+                  foot: list[list] | None = None, page: str = "", tip_mode: bool = True, link_page: str | None = None) -> html.Div:
+    def is_tech(h): return isinstance(h, tuple) and len(h) > 1 and h[1] == "tech"
+    
+    head = html.Thead(html.Tr([
+        html.Th(h[0] if is_tech(h) else h, className=("num tech" if is_tech(h) else "num") if i > 0 else ("tech" if is_tech(h) else ""))
+        for i, h in enumerate(header)
+    ]))
+    
+    rows = []
+    for name, cells in records:
+        row_kwargs = {
+            "id": {"type": "st-row", "page": page, "name": name},
+            "n_clicks": 0,
+            "className": "pick selected" if name == selected else "pick",
+            "title": f"Abrir detalle de {name}"
+        }
+        if tip_mode:
+            row_kwargs["data-tip"] = f"st:{page}:{name}"
+        
+        tds = []
+        for i, (h, c) in enumerate(zip(header, cells)):
+            cls_name = ("num " if i > 0 else "") + ("tech" if is_tech(h) else "")
+            if link_page and i == 0:
+                c = dcc.Link(c, href=f"/{link_page}?est={name}", className="link")
+            tds.append(html.Td(c, className=cls_name.strip()))
+        rows.append(html.Tr(tds, **row_kwargs))
+    
     parts = [head, html.Tbody(rows)]
     if foot:
-        parts.append(html.Tfoot([html.Tr([html.Td(c, className="" if i == 0 else "num")
-                                          for i, c in enumerate(r)]) for r in foot]))
+        parts.append(html.Tfoot([
+            html.Tr([
+                html.Td(c, className=(("num " if i > 0 else "") + ("tech" if is_tech(h) else "")).strip())
+                for i, (h, c) in enumerate(zip(header, r))
+            ]) for r in foot
+        ]))
     return html.Div(html.Table(parts, className="data"), className="table-wrap")
-
 
 def label_unit(name: str, unit: str) -> list:
     return [name, html.Span(f" {unit}", className="unit")]
 
-
-# ---------------------------------------------------------------------------
-# Tablas de estadísticos — con definiciones interpretativas por columna
-# ---------------------------------------------------------------------------
 def clima_stats(series: pd.DataFrame, rows_spec) -> html.Div:
     header = [
-        "Variable",
-        ("Actual", "El valor más reciente. Es la foto del ahora, no un promedio."),
-        ("Δ 1 h", "Cuánto cambió respecto a la hora anterior. Positivo = subió, negativo = bajó. Sirve para saber si la situación se está moviendo rápido."),
-        ("Mín.", "El valor más bajo de las últimas 24 h. Junto con el máximo, define el rango que realmente se vivió."),
-        ("Máx.", "El valor más alto de las últimas 24 h. Si se aleja mucho de la media, hubo un pico puntual."),
-        ("Media", "El comportamiento típico de las 24 h. Se deja arrastrar por valores extremos; por eso conviene leerla junto a la mediana."),
-        ("Mediana", "El punto medio real: la mitad de las horas estuvo por debajo, la mitad por encima. Si difiere mucho de la media, hubo picos que distorsionan el promedio."),
-        ("Desv. est.", "Cuánto varía entre hora y hora. Baja = condiciones estables; alta = cambios bruscos en el día."),
-        ("Tend. 6 h", "Velocidad y dirección del cambio reciente, en unidades por hora. Positiva = está subiendo; negativa = está bajando. No es una predicción, es la pendiente de lo ya ocurrido."),
+        "Variable", "Actual", ("Δ 1 h", "tech"), "Mín.", "Máx.",
+        ("Media", "tech"), "Mediana", ("Desv. est.", "tech"), ("Tend. 6 h", "tech"),
     ]
     rows = []
     for key, name, unit, d in rows_spec:
@@ -177,19 +196,10 @@ def clima_stats(series: pd.DataFrame, rows_spec) -> html.Div:
                      signed(s["slope"], d + 1)])
     return table(header, rows)
 
-
 def aire_stats(series: pd.DataFrame, alert_aqi: int) -> html.Div:
     header = [
-        "Indicador",
-        ("Actual", "Lectura más reciente del contaminante."),
-        ("Guía OMS", "Límite recomendado por la OMS para 24 h. No es un umbral legal: es un criterio de salud pública basado en evidencia epidemiológica."),
-        ("% de la guía", "Cuántas veces cabe la guía en el valor actual. 100 % = justo en el límite. 200 % = el doble de lo recomendado. Sobre 100 % ya hay riesgo aunque el número absoluto parezca pequeño."),
-        ("Mín.", "Valor más bajo de las últimas 24 h."),
-        ("Máx.", "Valor más alto de las últimas 24 h. Marca la peor hora, no la exposición típica."),
-        ("Media", "Comportamiento típico. Si está sobre la guía, no fue un pico: la exposición fue continua durante buena parte del día."),
-        ("Mediana", "El valor de la hora 'del medio'. Si difiere mucho de la media, los picos inflan el promedio y la exposición típica fue menor."),
-        ("P95", "El valor que solo supera el 5 % de las horas. Aproxima el 'pico habitual': no el extremo aislado, pero sí el peor nivel que se repite."),
-        ("Horas sobre guía", "Cuántas de las últimas 24 h se pasó del límite. Importa más que un valor aislado: exposición acumulada = efecto sobre la salud."),
+        "Indicador", "Actual", "Guía OMS", "% de la guía",
+        ("Mín.", "tech"), ("Máx.", "tech"), ("Media", "tech"), ("Mediana", "tech"), ("P95", "tech"), ("Horas sobre guía", "tech"),
     ]
     s = summarize(series["aqi"])
     over = int((series["aqi"].iloc[-24:] > alert_aqi).sum())
@@ -202,15 +212,10 @@ def aire_stats(series: pd.DataFrame, alert_aqi: int) -> html.Div:
         rows.append([
             label_unit(name, unit), num(s["actual"], d), num(guide, 0 if guide >= 10 else 1),
             html.Span(f"{pct:.0f} %", className="over" if pct > 100 else ""),
-            num(s["min"], d), num(s["max"], d), num(s["mean"], d), num(s["median"], d), num(s["p95"], d),
-            str(over),
+            num(s["min"], d), num(s["max"], d), num(s["mean"], d), num(s["median"], d), num(s["p95"], d), str(over),
         ])
     return table(header, rows)
 
-
-# ---------------------------------------------------------------------------
-# Figuras
-# ---------------------------------------------------------------------------
 def _base(fig: go.Figure, T: dict, margin: dict) -> go.Figure:
     fig.update_layout(
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", autosize=True, showlegend=False,
@@ -221,36 +226,11 @@ def _base(fig: go.Figure, T: dict, margin: dict) -> go.Figure:
     )
     return fig
 
-
 def _axes(fig: go.Figure, T: dict) -> None:
     fig.update_xaxes(gridcolor=T["line"], zeroline=False, linecolor=T["line"],
                      tickfont={"size": 10, "color": T["muted"]})
     fig.update_yaxes(gridcolor=T["line"], zeroline=False, showline=False, nticks=3,
                      tickfont={"size": 10, "color": T["muted"]})
-
-
-def _heat_color(aqi: float) -> str:
-    if aqi <= 50:
-        return "rgba(46, 204, 113, 0.16)"
-    if aqi <= 100:
-        return "rgba(241, 196, 15, 0.22)"
-    if aqi <= 150:
-        return "rgba(230, 126, 34, 0.26)"
-    return "rgba(231, 76, 60, 0.28)"
-
-
-def _thermal_grid(latest: pd.DataFrame, n: int = 22) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    lats = latest["lat"].to_numpy(dtype=float)
-    lons = latest["lon"].to_numpy(dtype=float)
-    temps = latest["temp"].to_numpy(dtype=float)
-    pad = 0.8
-    grid_lat = np.linspace(lats.min() - pad, lats.max() + pad, n)
-    grid_lon = np.linspace(lons.min() - pad, lons.max() + pad, n)
-    glon, glat = np.meshgrid(grid_lon, grid_lat)
-    d2 = (glat[..., None] - lats) ** 2 + (glon[..., None] - lons) ** 2 + 1e-4
-    w = 1.0 / d2
-    z = np.sum(w * temps, axis=-1) / np.sum(w, axis=-1)
-    return glat.ravel(), glon.ravel(), z.ravel()
 
 def _wind_arrows_trace(latest: pd.DataFrame, T: dict, n: int = 14) -> go.Scattermap:
     lats = latest["lat"].to_numpy(dtype=float)
@@ -270,7 +250,6 @@ def _wind_arrows_trace(latest: pd.DataFrame, T: dict, n: int = 14) -> go.Scatter
     w = 1.0 / d2
     w = w / w.sum(axis=-1, keepdims=True)
 
-    # Máscara: solo dibujar flechas a menos de ~0.8° de una estación (evita el océano)
     nearest_dist = np.sqrt(np.min(d2, axis=-1))
     mask = nearest_dist < 0.8
 
@@ -280,9 +259,8 @@ def _wind_arrows_trace(latest: pd.DataFrame, T: dict, n: int = 14) -> go.Scatter
     dir_from = (np.degrees(np.arctan2(sin_m, cos_m)) + 360) % 360
     toward = (dir_from + 180) % 360
 
-    # Largo proporcional al span total del mapa (funciona en país y región)
     span = max(lat_rng, lon_rng)
-    arrow_max = max(0.05, span * 0.035)   # 3.5% del span
+    arrow_max = max(0.05, span * 0.035)
     length = arrow_max * np.clip(spd / 35.0, 0.2, 1.0)
     coslat = np.cos(np.radians(glat))
     dx = length * np.sin(np.radians(toward)) / np.maximum(coslat, 0.2)
@@ -302,7 +280,6 @@ def _wind_arrows_trace(latest: pd.DataFrame, T: dict, n: int = 14) -> go.Scatter
         hoverinfo="skip", showlegend=False,
     )
 
-
 def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str,
                focus: dict | None = None, relayout: dict | None = None,
                show_labels: bool = True) -> go.Figure:
@@ -318,15 +295,6 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             [0.90, "#ea580c"], [1.00, "#dc2626"],
         ]
         unit = "°C"
-        hover = [
-            f"<b>{e}</b><br>Temp: <b>{t:.1f} °C</b> · Hum: {h:.0f}%<br>"
-            f"Viento: {w:.0f} km/h desde {d:.0f}°<br>"
-            f"Presión: {pr:.0f} hPa · ICA: {int(a)}"
-            for e, t, h, w, d, pr, a in zip(
-                latest["estacion"], latest["temp"], latest["humedad"],
-                latest["viento"], latest["viento_dir"], latest["presion"], latest["aqi"]
-            )
-        ]
     else:
         z_vals = latest["aqi"]
         zmin, zmax = 0, 200
@@ -337,15 +305,6 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             [0.751, "#e74c3c"], [1.00, "#e74c3c"],
         ]
         unit = "ICA"
-        hover = [
-            f"<b>{e}</b><br>ICA: <b>{int(a)}</b> ({aqi_category(a)['label']})<br>"
-            f"PM2.5: {p25:.1f} µg/m³ · Viento: {w:.0f} km/h<br>"
-            f"Temp: {t:.1f} °C · Hum: {h:.0f}%"
-            for e, a, p25, w, t, h in zip(
-                latest["estacion"], latest["aqi"], latest["pm25"],
-                latest["viento"], latest["temp"], latest["humedad"]
-            )
-        ]
 
     if _COMUNAS_GEO is not None:
         fig.add_trace(go.Choroplethmap(
@@ -360,19 +319,18 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             colorbar={
                 "x": 0.02, "y": 0.98, "len": 0.28, "thickness": 10,
                 "xanchor": "left", "yanchor": "top",
-                "title": {"text": unit, "side": "top",
-                          "font": {"size": 11, "color": T["fg"]}},
+                "title": {"text": unit, "side": "top", "font": {"size": 11, "color": T["fg"]}},
                 "tickfont": {"size": 10, "color": T["muted"]},
                 "outlinewidth": 0, "bgcolor": "rgba(0,0,0,0)",
             },
-            hovertext=hover, hoverinfo="text",
+            hovertemplate="<extra></extra>",
         ))
 
     fig.add_trace(_wind_arrows_trace(latest, T, n=14 if len(latest) > 20 else 10))
 
-    # Solo dibujar puntos/labels en vista regional
+    is_sel = [e == selected for e in latest["estacion"]]
+
     if show_labels:
-        is_sel = [e == selected for e in latest["estacion"]]
         if mode == "clima":
             labels = [f"{e} {t:.1f}°" if s else f"{t:.1f}°"
                       for e, t, s in zip(latest["estacion"], latest["temp"], is_sel)]
@@ -386,7 +344,14 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             marker={"size": [16 if s else 11 for s in is_sel], "color": T["accent"], "opacity": 1},
             text=labels, textposition="top center",
             textfont={"family": FONT, "size": 11, "color": T["fg"]},
-            hovertext=hover, hoverinfo="text",
+            hovertemplate="<extra></extra>",
+        ))
+    else:
+        fig.add_trace(go.Scattermap(
+            lat=latest["lat"], lon=latest["lon"], mode="markers",
+            customdata=latest["estacion"],
+            marker={"size": [14 if s else 8 for s in is_sel], "color": T["accent"], "opacity": 1},
+            hovertemplate="<extra></extra>",
         ))
 
     focus_data = focus if isinstance(focus, dict) else {}
@@ -407,16 +372,11 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         lon_rng = float(latest["lon"].max() - latest["lon"].min())
         cur_center = {"lat": float(latest["lat"].mean()), "lon": float(latest["lon"].mean())}
         span = max(lat_rng, lon_rng * 0.7)
-        if span < 0.3:
-            cur_zoom = 10.5
-        elif span < 1:
-            cur_zoom = 8.5
-        elif span < 3:
-            cur_zoom = 7
-        elif span < 8:
-            cur_zoom = 5
-        else:
-            cur_zoom = 4
+        if span < 0.3: cur_zoom = 10.5
+        elif span < 1: cur_zoom = 8.5
+        elif span < 3: cur_zoom = 7
+        elif span < 8: cur_zoom = 5
+        else: cur_zoom = 4
 
     _base(fig, T, {"l": 0, "r": 0, "t": 0, "b": 0})
     fig.update_layout(
@@ -424,6 +384,8 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         uirevision=f"cam-{seq}",
     )
     return fig
+
+# ... el resto de las funciones de gráficos (clima_series, aire_series, etc.) quedan igual ...
 def _rows_figure(n: int, T: dict, x_shared: bool = True) -> go.Figure:
     return make_subplots(rows=n, cols=1, shared_xaxes=x_shared, vertical_spacing=0.075)
 

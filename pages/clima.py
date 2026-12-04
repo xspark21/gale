@@ -1,4 +1,6 @@
 """Clima: mapa nacional o regional con overlays al expandir."""
+from datetime import datetime
+
 import dash
 import plotly.graph_objects as go
 from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
@@ -139,7 +141,9 @@ def update_clima(_, station, region, focus, theme, level, relayout):
     if ctx.triggered_id in ("clima-level-country", "clima-level-region"):
         relayout = None
 
-    df = country_data() if level == "country" else current_data(region or DEFAULT_REGION)
+    minute_key = datetime.now().replace(second=0, microsecond=0).isoformat()
+    df = country_data(minute_key) if level == "country" else current_data(region or DEFAULT_REGION)    
+    
     station = station or default_station_for(region or DEFAULT_REGION)
     series = df[df["estacion"] == station]
     if series.empty:

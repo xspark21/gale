@@ -1,6 +1,7 @@
 """Estructura general: barra de navegación superior, tema claro u oscuro y selección de región."""
+from urllib.parse import parse_qs
+
 import dash
-import pandas as pd
 from dash import (
     ALL,
     Input,
@@ -19,7 +20,9 @@ from src.data import (
     REGIONES,
     current_data,
     default_station_for,
+    latest_rows,
 )
+from src.tips import build_bank
 
 INDEX_STRING = """<!DOCTYPE html>
 <html lang="es">
@@ -29,6 +32,14 @@ INDEX_STRING = """<!DOCTYPE html>
 {%favicon%}
 {%css%}
 <script>try{document.documentElement.setAttribute('data-theme', localStorage.getItem('tc-theme') || 'light');}catch(e){}</script>
+<script>
+try {
+  if (localStorage.getItem('tc-detail') === '1') {
+    document.documentElement.setAttribute('data-persist', 'on');
+    document.documentElement.setAttribute('data-detail', 'on');
+  }
+} catch(e) {}
+</script>
 </head>
 <body>
 {%app_entry%}
@@ -55,6 +66,7 @@ def navbar() -> html.Header:
             ),
             html.Span(id="stamp"),
             html.Span("Datos simulados"),
+            html.Button("Detalle", id="detail-toggle", className="toggle detail-toggle", n_clicks=0, type="button"),
             html.Button("Modo oscuro", id="theme-toggle", className="toggle", n_clicks=0, type="button"),
         ]),
     ])
@@ -68,6 +80,7 @@ def create_layout() -> html.Div:
         dcc.Store(id="map-focus", storage_type="memory", data={"station": DEFAULT_STATION, "seq": 1}),
         navbar(),
         html.Main(dash.page_container, className="page"),
+        html.Div(id="tip-bank", style={"display": "none"}),
     ])
 
 
@@ -84,6 +97,33 @@ clientside_callback(
     """,
     Output("theme", "data"), Output("theme-toggle", "children"), Input("theme-toggle", "n_clicks"),
 )
+
+
+@callback(
+    Output("tip-bank", "children"),
+    Input("region-select", "value"),
+    Input("refresh", "n_intervals"),
+)
+def update_tip_bank(region, _):
+    return build_bank(region or DEFAULT_REGION)
+
+
+@callback(
+    Output("station", "data", allow_duplicate=True),
+    Output("map-focus", "data", allow_duplicate=True),
+    Input("_pages_location", "search"),
+    State("map-focus", "data"),
+    prevent_initial_call=True,
+)
+def station_from_url(search, current_focus):
+    if not search:
+        return dash.no_update, dash.no_update
+    qs = parse_qs(search.lstrip("?"))
+    st = qs.get("est", [None])[0]
+    if not st:
+        return dash.no_update, dash.no_update
+    seq = (current_focus or {}).get("seq", 0) + 1
+    return st, {"station": st, "seq": seq}
 
 
 @callback(
@@ -104,10 +144,12 @@ def update_stamp(_, region):
     df = current_data(region or DEFAULT_REGION)
     if df.empty or "timestamp" not in df.columns:
         return "Sin datos"
+    import pandas as pd
     ts = df["timestamp"].max()
     if pd.isna(ts):
         return "Sin datos"
     return f"Medición {ts:%d-%m-%Y %H:%M}"
+
 
 @callback(
     Output({"type": "nav-link", "path": ALL}, "className"),
@@ -116,6 +158,7 @@ def update_stamp(_, region):
 def highlight_active_link(pathname):
     paths = [o["id"]["path"] for o in ctx.outputs_list]
     return ["nav-link active" if p == (pathname or "/") else "nav-link" for p in paths]
+
 
 from dash import MATCH
 

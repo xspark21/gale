@@ -1,0 +1,79 @@
+/* tips.css: nivel de detalle (resumen / técnico), tarjetas de hover y enlaces. Usa solo las variables de base.css. */
+
+/* ---- Resumen vs. detalle técnico: lo decide <html data-detail="on|off"> (Shift o botón) ---- */
+:root:not([data-detail="on"]) .tech { display: none !important; }
+:root[data-detail="on"] .brief { display: none !important; }
+
+kbd {
+  font: 600 10px/1 var(--sans); color: var(--muted); background: var(--bg);
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px;
+}
+.detail-toggle { display: inline-flex; align-items: center; gap: 8px; }
+:root[data-persist="on"] .detail-toggle { border-color: var(--accent); color: var(--accent); }
+:root[data-detail="on"][data-persist="off"] .detail-toggle { border-style: dashed; color: var(--accent); }
+
+/* ---- Enlaces y filas ---- */
+.link:hover { text-decoration-thickness: 2px; }
+.st-link, .data .link { color: inherit; text-underline-offset: 3px; }
+.data tr.linkrow:hover td { background: var(--hover); }
+.data td .link { text-decoration: underline; text-decoration-color: var(--line); }
+.data td .link:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.pairs dd .link, .metric-foot .link { text-decoration-color: var(--line); }
+.station-crumb { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.station-links { margin-top: 6px; }
+.home-hint { color: var(--muted); font-size: 12px; margin-top: 4px; text-align: right; }
+
+/* ---- Indicadores del inicio: toda la celda es un enlace ---- */
+.metric-cell { display: flex; min-width: 0; border-left: 1px solid var(--line); }
+.metric-cell:first-child { border-left: 0; }
+.metric-cell > .metric { flex: 1; border-left: 0; text-decoration: none; color: inherit; }
+.metric-cell:hover { background: var(--hover); }
+.metric-label { display: flex; justify-content: space-between; gap: 8px; }
+.metric-go { opacity: 0; transition: opacity .12s; color: var(--accent); }
+.metric-cell:hover .metric-go { opacity: 1; }
+
+/* ---- Tarjeta flotante ---- */
+#tip-float {
+  position: fixed; z-index: 2000; display: none; pointer-events: none; width: max-content; max-width: 340px;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .22); padding: 10px 12px 8px; font-size: 12px;
+}
+:root[data-detail="on"] #tip-float { max-width: 600px; }
+.tip-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.tip-name { font: 600 16px/1.15 var(--serif); }
+.tip-sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.tip-bigbox { display: flex; align-items: baseline; gap: 6px; text-align: right; }
+.tip-big { font: 600 26px/1 var(--serif); color: var(--accent); }
+.tip-big-label { color: var(--muted); }
+.tip-sec { color: var(--muted); font-size: 11px; margin: 8px 0 4px; }
+.tip-line { color: var(--muted); font-size: 11px; margin-top: 6px; }
+
+.tip-scale-wrap { margin-top: 8px; }
+.tip-scale { display: flex; gap: 2px; height: 5px; }
+.tip-scale i { background: var(--line); border-radius: 1px; }
+.tip-scale i.on { background: var(--accent); }
+.tip-scale-labels { display: flex; gap: 2px; margin-top: 2px; color: var(--muted); font-size: 10px; }
+.tip-scale-labels span { text-align: right; }
+
+.tip-row { display: grid; grid-template-columns: minmax(90px, 1fr) auto 104px; align-items: center; gap: 10px; padding: 2px 0; }
+.tip-k { color: var(--muted); }
+.tip-v { font-weight: 600; }
+.tip-val { text-align: right; white-space: nowrap; }
+.tip-x { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+.tip-bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.tip-bar i { display: block; height: 100%; background: var(--accent); }
+.tip-pct { min-width: 34px; text-align: right; }
+
+.tip-table { border-collapse: collapse; width: 100%; font-size: 11px; }
+.tip-table th, .tip-table td { padding: 2px 8px 2px 0; white-space: nowrap; text-align: left; }
+.tip-table th.num, .tip-table td.num { text-align: right; padding-right: 0; padding-left: 10px; }
+.tip-table thead th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+.tip-table tbody td { border-bottom: 1px solid var(--line); }
+.tip-table tbody tr:last-child td { border-bottom: 0; }
+.tip-meta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin-top: 8px; font-size: 11px; }
+.tip-meta dt { color: var(--muted); }
+.tip-cols { columns: 3; column-gap: 18px; font-size: 11px; }
+.tip-li { display: flex; justify-content: space-between; gap: 10px; break-inside: avoid; }
+.tip-foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.tip-foot kbd { margin: 0 2px; }
