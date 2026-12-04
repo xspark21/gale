@@ -81,3 +81,142 @@ table.data { width: 100%; border-collapse: collapse; }
 .pairs { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin-top: 8px; }
 .pairs dt { color: var(--muted); }
 .pairs dd { text-align: left; }
+
+/* ---- Ayuda contextual ---- */
+.metric-label-row { display: flex; align-items: center; gap: 6px; }
+
+.info-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 1px solid var(--line); color: var(--muted);
+  font: 600 9px/1 var(--sans); cursor: help; flex-shrink: 0;
+}
+.info-icon:hover { border-color: var(--accent); color: var(--accent); }
+
+:root[data-shift="on"] .info-icon {
+  border-color: var(--accent); color: var(--accent); background: var(--hover);
+}
+
+.help-details { margin-top: 8px; }
+.help-summary {
+  cursor: pointer; color: var(--accent); font-size: 12px;
+  list-style: none; text-underline-offset: 3px; text-decoration: underline;
+}
+.help-summary::-webkit-details-marker { display: none; }
+.help-summary::before { content: "▸ "; color: var(--muted); }
+.help-details[open] .help-summary::before { content: "▾ "; }
+.help-body { padding: 6px 0 0 14px; }
+.help-body .notes { margin-top: 4px; }
+
+/* ---- Tooltip contextual (Shift + cursor, o clic en "i") ---- */
+.ctx-tooltip {
+  position: fixed;
+  z-index: 9999;
+  max-width: 360px;
+  padding: 10px 12px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  font: 12px/1.45 var(--sans);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  white-space: normal;
+}
+.ctx-tooltip.on { opacity: 1; }
+:root[data-shift="on"] [data-help] { cursor: help; }
+.info-icon { cursor: help; }
+.info-icon.pinned {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+/* ---- Tarjeta de ayuda flotante cuando el panel está expandido ---- */
+.panel-help-card { display: none; }
+
+.panel.is-expanded .panel-help-card:not(.dismissed) {
+  display: block;
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  max-width: 360px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 32px 12px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  z-index: 950;
+  font: 12px/1.45 var(--sans);
+  color: var(--fg);
+}
+.help-card-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.help-card-close:hover { color: var(--fg); background: var(--hover); }
+.help-card-text { margin: 0; }
+
+/* ---- Overlays del mapa expandido ---- */
+.map-overlay-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: none;
+    z-index: 10;
+}
+.panel.is-expanded .map-overlay-layer { display: block; }
+
+.map-overlay {
+    position: absolute;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+    pointer-events: auto;
+    font: 11px/1.4 var(--sans);
+}
+
+.map-overlay-tl { top: 24px; left: 24px; width: 200px; }
+.map-overlay-bl { bottom: 24px; left: 24px; width: 300px; }
+.map-overlay-br { bottom: 24px; right: 24px; width: 360px; }
+
+.overlay-title {
+    font-weight: 600; font-size: 11px; color: var(--muted);
+    margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px;
+}
+.overlay-note { color: var(--muted); font-size: 10px; margin: 4px 0 0 0; }
+
+.legend-gradient {
+    height: 10px; border-radius: 3px;
+    background: linear-gradient(to right,
+        #102a83 0%, #1f6feb 15%, #38bdf8 30%, #34d399 45%,
+        #a3e635 60%, #f59e0b 75%, #ea580c 90%, #dc2626 100%);
+    margin-bottom: 3px;
+}
+.legend-labels {
+    display: flex; justify-content: space-between;
+    font-size: 10px; color: var(--muted);
+}
+
+.overlay-table { width: 100%; border-collapse: collapse; }
+.overlay-table th {
+    font-weight: 600; font-size: 10px; color: var(--muted);
+    padding: 2px 4px; text-align: right; border-bottom: 1px solid var(--line);
+}
+.overlay-table th:first-child { text-align: left; }
+.overlay-table td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+.overlay-table tbody tr:last-child td { border-bottom: 0; }
+.overlay-table .ov-label { color: var(--muted); text-align: left; }
+.overlay-table .ov-num { text-align: right; font-variant-numeric: tabular-nums; }

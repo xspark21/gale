@@ -1,8 +1,10 @@
-"""Clima: mapa de estaciones y estadísticos de la estación seleccionada."""
+"""Clima: mapa nacional o regional con overlays al expandir."""
 import dash
-from dash import ALL, Input, Output, State, callback, ctx, html, no_update
+import plotly.graph_objects as go
+from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
 
 from src.components import (
+    GRAPH_CONFIG,
     clima_series,
     clima_stats,
     fill,
@@ -14,6 +16,7 @@ from src.components import (
 from src.data import (
     CLIMA_ROWS,
     DEFAULT_REGION,
+    country_data,
     current_data,
     default_station_for,
     latest_rows,
@@ -22,67 +25,168 @@ from src.data import (
 
 dash.register_page(__name__, path="/clima", name="Clima", title="Red de monitoreo · Clima", order=1)
 
+
+def _overlay_legend(region_label: str) -> html.Div:
+    return html.Div([
+        html.P("Escala", className="overlay-title"),
+        html.Div(className="legend-gradient"),
+        html.Div([
+            html.Span("0 °C"), html.Span("35 °C"),
+        ], className="legend-labels"),
+        html.P("Flechas: viento (largo ∝ velocidad)", className="overlay-note"),
+        html.P(region_label, className="overlay-note"),
+    ])
+
+
 layout = html.Div(className="view split", children=[
+    dcc.Store(id="clima-level", data="region"),
     html.Div(className="col", children=[
-        panel("Mapa de estaciones", fill("clima-map"), sub="Etiqueta: temperatura actual", cls="grow"),
-        panel("Red de estaciones", html.Div(id="clima-network", className="net-body"),
+        panel(
+            "Mapa de comunas",
+            [
+                fill("clima-map"),
+                html.Div([
+                    html.Div(id="map-legend", className="map-overlay map-overlay-tl"),
+                    html.Div([
+                        html.P("Últimas 24 h", className="overlay-title"),
+                        html.Div(id="map-overlay-stats"),
+                    ], className="map-overlay map-overlay-bl"),
+                    html.Div([
+                        html.P("Últimas 48 h", className="overlay-title"),
+                        dcc.Graph(id="map-overlay-series", config=GRAPH_CONFIG,
+                                  style={"height": "170px"}),
+                    ], className="map-overlay map-overlay-br"),
+                ], className="map-overlay-layer"),
+            ],
+            sub="Color: temperatura. Flechas: viento",
+            help_text="Cada punto es una comuna con estación. El color interpola temperatura desde las estaciones; las flechas muestran hacia dónde va el viento. Al expandir el panel aparecen las estadísticas y la serie de las últimas horas en las esquinas.",
+            actions=[
+                html.Button("País", id="clima-level-country", className="seg", n_clicks=0, type="button"),
+                html.Button("Región", id="clima-level-region", className="seg on", n_clicks=0, type="button"),
+            ],
+            cls="grow",
+        ),
+        panel("Comunas de la red", html.Div(id="clima-network", className="net-body"),
               sub="Última medición, ordenada por temperatura"),
     ]),
     html.Div(className="col col-detail", children=[
         html.Div(id="clima-head", className="station-head"),
-        panel("Estadísticos de 24 h", [html.Div(id="clima-stats"), html.P(id="clima-notes", className="notes")]),
-        panel("Últimas 48 h", fill("clima-series"), sub="Línea sólida: estación. Punteada: promedio de la red",
+        panel("Estadísticos de 24 h",
+              [html.Div(id="clima-stats"), html.P(id="clima-notes", className="notes")]),
+        panel("Últimas 48 h", fill("clima-series"),
+              sub="Línea sólida: comuna seleccionada. Punteada: promedio de la red",
               cls="grow"),
     ]),
 ])
 
 
+@callback(
+    Output("clima-level", "data"),
+    Output("clima-level-country", "className"),
+    Output("clima-level-region", "className"),
+    Input("clima-level-country", "n_clicks"),
+    Input("clima-level-region", "n_clicks"),
+)
+def switch_level(*_):
+    level = "country" if ctx.triggered_id == "clima-level-country" else "region"
+    return level, "seg on" if level == "country" else "seg", "seg on" if level == "region" else "seg"
+
+
 def _coord(v: float) -> str:
     return num(v, 4)
+
+
+def _compact_stats(series) -> html.Div:
+    from src.stats import summarize
+    keys = [("temp", "Temp", "°C", 1), ("humedad", "Hum", "%", 0),
+            ("viento", "Viento", "km/h", 1), ("precip", "Lluvia", "mm", 1)]
+    rows = []
+    for k, label, unit, d in keys:
+        s = summarize(series[k])
+        rows.append(html.Tr([
+            html.Td(label, className="ov-label"),
+            html.Td(f"{s['mean']:.{d}f}", className="ov-num"),
+            html.Td(f"{s['min']:.{d}f}", className="ov-num"),
+            html.Td(f"{s['max']:.{d}f}", className="ov-num"),
+        ]))
+    return html.Table([
+        html.Thead(html.Tr([
+            html.Th(""), html.Th("media", className="ov-num"),
+            html.Th("mín", className="ov-num"), html.Th("máx", className="ov-num"),
+        ])),
+        html.Tbody(rows),
+    ], className="overlay-table")
+
+
+def _mini_series(df, station, theme):
+    from src.components import line_figure
+    st = df[df["estacion"] == station]
+    if st.empty:
+        return None
+    return line_figure(st["timestamp"], st["temp"], theme, unit="°C")
+
 
 @callback(
     Output("clima-head", "children"), Output("clima-stats", "children"), Output("clima-notes", "children"),
     Output("clima-map", "figure"), Output("clima-series", "figure"), Output("clima-network", "children"),
+    Output("map-legend", "children"), Output("map-overlay-stats", "children"),
+    Output("map-overlay-series", "figure"),
     Input("refresh", "n_intervals"), Input("station", "data"), Input("region-select", "value"),
-    Input("map-focus", "data"), Input("theme", "data"),
+    Input("map-focus", "data"), Input("theme", "data"), Input("clima-level", "data"),
     State("clima-map", "relayoutData"),
 )
+def update_clima(_, station, region, focus, theme, level, relayout):
+    if ctx.triggered_id in ("clima-level-country", "clima-level-region"):
+        relayout = None
 
-def update_clima(_, station, region, focus, theme, relayout):
-    region = region or DEFAULT_REGION
-    df = current_data(region)
-    station = station or default_station_for(region)
+    df = country_data() if level == "country" else current_data(region or DEFAULT_REGION)
+    station = station or default_station_for(region or DEFAULT_REGION)
     series = df[df["estacion"] == station]
     if series.empty:
-        station = default_station_for(region)
+        station = default_station_for(region or DEFAULT_REGION)
         series = df[df["estacion"] == station]
+
     latest = latest_rows(df)
     row = series.iloc[-1]
     rain = rain_24h(df)
     wet = int((series["precip"].iloc[-24:] > 0).sum())
 
-    head = [html.Div([html.H1(station, className="station-name"),
-                      html.P(f"{_coord(row['lat'])}, {_coord(row['lon'])}. Medición {row['timestamp']:%d-%m-%Y %H:%M}.",
-                             className="station-meta")])]
-    notes = (f"Mín., máx., media, mediana y desviación estándar de las últimas 24 h. Tend. 6 h es la pendiente por "
-             f"hora de una recta ajustada a las últimas 6 h. Precipitación acumulada en 24 h: "
-             f"{rain[station]:.1f} mm, en {wet} h con lluvia.")
+    scope = "nacional" if level == "country" else (region or DEFAULT_REGION)
+    head = [html.Div([
+        html.H1(station, className="station-name"),
+        html.P(f"{_coord(row['lat'])}, {_coord(row['lon'])}. Medición {row['timestamp']:%d-%m-%Y %H:%M}. Vista {scope}.",
+               className="station-meta"),
+    ])]
+
+    notes = (f"Ventana de 24 h. Media y mediana difieren cuando hay picos; "
+             f"la tendencia de 6 h no es una predicción. "
+             f"Precipitación acumulada en 24 h: {rain[station]:.1f} mm, en {wet} h con lluvia. "
+             f"Shift + cursor sobre cada columna para interpretarla.")
 
     ordered = latest.sort_values("temp", ascending=False)
-    records = [(r["estacion"], [r["estacion"], num(r["temp"]), num(r["humedad"], 0), num(r["viento"]),
-                                num(r["presion"]), num(rain[r["estacion"]])]) for _, r in ordered.iterrows()]
+    records = [(r["estacion"], [r["estacion"], num(r["temp"]), num(r["humedad"], 0),
+                                num(r["viento"]), num(r["presion"]), num(rain.get(r["estacion"], 0))])
+               for _, r in ordered.iterrows()]
     cols = ["temp", "humedad", "viento", "presion"]
     mean = latest[cols].mean()
     std = latest[cols].std(ddof=1)
-    foot = [["Media", num(mean["temp"]), num(mean["humedad"], 0), num(mean["viento"]), num(mean["presion"]),
-             num(rain.mean())],
-            ["Desv. est.", num(std["temp"]), num(std["humedad"], 0), num(std["viento"]), num(std["presion"]),
-             num(rain.std(ddof=1))]]
-    network = station_table(["Estación", "Temp. °C", "Hum. %", "Viento km/h", "Presión hPa", "Lluvia 24 h mm"],
+    foot = [["Media", num(mean["temp"]), num(mean["humedad"], 0), num(mean["viento"]),
+             num(mean["presion"]), num(rain.mean())],
+            ["Desv. est.", num(std["temp"]), num(std["humedad"], 0), num(std["viento"]),
+             num(std["presion"]), num(rain.std(ddof=1))]]
+    network = station_table(["Comuna", "Temp. °C", "Hum. %", "Viento km/h", "Presión hPa", "Lluvia 24 h mm"],
                             records, station, foot, "clima")
+
+    show_labels = (level == "region")
+    fig_map = map_figure(latest, theme, station, "clima", focus, relayout, show_labels=show_labels)
+
+    legend = _overlay_legend(f"Vista {scope}")
+    overlay_stats = _compact_stats(series)
+    overlay_series = _mini_series(df, station, theme) or go.Figure()
+
     return (head, clima_stats(series, CLIMA_ROWS), notes,
-            map_figure(latest, theme, station, "clima", focus, relayout),
-            clima_series(df, station, theme), network)
+            fig_map, clima_series(df, station, theme), network,
+            legend, overlay_stats, overlay_series)
 
 
 @callback(

@@ -1,5 +1,6 @@
-"""Estructura general: barra de navegación superior, tema claro u oscuro y selección de región/estación."""
+"""Estructura general: barra de navegación superior, tema claro u oscuro y selección de región."""
 import dash
+import pandas as pd
 from dash import (
     ALL,
     Input,
@@ -18,7 +19,6 @@ from src.data import (
     REGIONES,
     current_data,
     default_station_for,
-    latest_rows,
 )
 
 INDEX_STRING = """<!DOCTYPE html>
@@ -39,8 +39,8 @@ INDEX_STRING = """<!DOCTYPE html>
 
 def navbar() -> html.Header:
     links = [
-        dcc.Link(page["name"], href=page["relative_path"], id={"type": "nav-link", "path": page["relative_path"]},
-                 className="nav-link")
+        dcc.Link(page["name"], href=page["relative_path"],
+                 id={"type": "nav-link", "path": page["relative_path"]}, className="nav-link")
         for page in sorted(dash.page_registry.values(), key=lambda p: p["order"])
     ]
     return html.Header(className="navbar", children=[
@@ -50,11 +50,8 @@ def navbar() -> html.Header:
             dcc.Dropdown(
                 id="region-select",
                 options=[{"label": r, "value": r} for r in REGIONES],
-                value=DEFAULT_REGION,
-                clearable=False,
-                searchable=True,
-                persistence=True,
-                persistence_type="session",
+                value=DEFAULT_REGION, clearable=False, searchable=True,
+                persistence=True, persistence_type="session",
             ),
             html.Span(id="stamp"),
             html.Span("Datos simulados"),
@@ -104,8 +101,13 @@ def sync_station_on_region(region, current_focus):
 
 @callback(Output("stamp", "children"), Input("refresh", "n_intervals"), Input("region-select", "value"))
 def update_stamp(_, region):
-    return f"Medición {latest_rows(current_data(region or DEFAULT_REGION))['timestamp'].max():%d-%m-%Y %H:%M}"
-
+    df = current_data(region or DEFAULT_REGION)
+    if df.empty or "timestamp" not in df.columns:
+        return "Sin datos"
+    ts = df["timestamp"].max()
+    if pd.isna(ts):
+        return "Sin datos"
+    return f"Medición {ts:%d-%m-%Y %H:%M}"
 
 @callback(
     Output({"type": "nav-link", "path": ALL}, "className"),
@@ -115,7 +117,7 @@ def highlight_active_link(pathname):
     paths = [o["id"]["path"] for o in ctx.outputs_list]
     return ["nav-link active" if p == (pathname or "/") else "nav-link" for p in paths]
 
-from dash import MATCH  # agrégalo a tus imports de dash
+from dash import MATCH
 
 clientside_callback(
     """
@@ -123,10 +125,6 @@ clientside_callback(
         if (!n) return [window.dash_clientside.no_update, window.dash_clientside.no_update];
         const isExp = !(cls || '').includes('is-expanded');
         const nextCls = isExp ? (cls + ' is-expanded').trim() : cls.replace('is-expanded', '').trim();
-        requestAnimationFrame(() => {
-            const plot = document.querySelector('.panel.is-expanded .js-plotly-plot');
-            if (plot && window.Plotly) window.Plotly.Plots.resize(plot);
-        });
         return [nextCls, isExp ? '✕' : '⤢'];
     }
     """,
