@@ -776,6 +776,8 @@ def construir_vista(estado: dict | None, dia, perfil: str | None, hoy: date | No
     except (ValueError, TypeError):
         return vacio, vacio, comp_error("Los datos recibidos no son válidos.")
     c = clas.condicion
+    from mapa_estaciones import comp_mapa_estaciones
+
     cuerpo = html.Div([
         comp_hero(clas, pron, etiqueta, perfil),
         html.Div([
@@ -783,6 +785,7 @@ def construir_vista(estado: dict | None, dia, perfil: str | None, hoy: date | No
             html.Div([_celda(comp_meteo(pron.meteo), 2), _celda(comp_panel_recomendaciones(c), 4)], className="col"),
             html.Div([_celda(comp_panel_autoridad(c), 3), _celda(comp_panel_fuentes(), 6)], className="col"),
         ], className="app-grid"),
+        html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), style={"marginTop": "14px"}),
     ])
     return comp_vigencia(est, hoy, ahora), comp_tarjetas_dias(est, i), cuerpo
 
