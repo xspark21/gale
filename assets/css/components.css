@@ -190,7 +190,7 @@ table.data { width: 100%; border-collapse: collapse; }
 
 .map-overlay-tl { top: 24px; left: 24px; width: 200px; }
 .map-overlay-bl { bottom: 24px; left: 24px; width: 300px; }
-.map-overlay-br { bottom: 24px; right: 24px; width: 360px; }
+.map-overlay-br { bottom: 24px; right: 24px; width: 360px; max-height: calc(50vh - 24px); overflow: hidden; }
 
 .overlay-title {
     font-weight: 600; font-size: 11px; color: var(--muted);
