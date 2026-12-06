@@ -2,7 +2,7 @@
 
 ```bash
 git clone https://github.com/xspark21/tarea-4.git
-git switch branch_augusto
+git switch app_ver1
 uv run src/models/simulacion.py
 uv run main.py
 ```
