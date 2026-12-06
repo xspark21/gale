@@ -5,24 +5,9 @@ import dash
 from dash import Input, Output, callback, dcc, html
 
 from src.aqi import POLLUTANTS, aqi_category
-from src.components import (
-    fill,
-    line_figure,
-    metric,
-    num,
-    pairs,
-    panel,
-    signed,
-    st_link,
-    station_table,
-)
+from src.components import fill, line_figure, metric, num, pairs, panel, signed, station_table, st_link
 from src.data import (
-    ALERT_AQI,
-    DEFAULT_REGION,
-    current_data,
-    latest_rows,
-    network_hourly,
-    rain_24h,
+    ALERT_AQI, DEFAULT_REGION, current_data, latest_rows, network_hourly, rain_24h,
 )
 
 dash.register_page(__name__, path="/", name="Inicio", title="Red de monitoreo · Inicio", order=0)
