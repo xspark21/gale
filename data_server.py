@@ -11,7 +11,8 @@ solo entregar bytes. El PC de visualización lo consume con:
 Endpoints:
     GET /api/health          {"ok": true, "key": "<hora vigente>", ...}
     GET /api/regions         lista de regiones
-    GET /api/data?region=X   DataFrame de la región (JSON orient=split, gzip). Cabecera X-Data-Key.
+    GET /api/data?region=X   DataFrame de la región (JSON por columnas, gzip). Cabecera X-Data-Key.
+    GET /api/wind?region=X   Viento real de Open-Meteo (consulta bajo demanda, caché por hora). 204 si no hay.
 
 Sin autenticación: pensado para una red local de demo. No exponerlo a internet.
 """
@@ -27,7 +28,8 @@ from datetime import datetime
 
 from flask import Flask, Response, jsonify, request
 
-from src.data import REGIONES, compute_region, df_to_payload, local_key
+from src import wind
+from src.data import REGIONES, compute_region, df_to_payload, local_key, region_points
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("data_server")
@@ -67,7 +69,7 @@ def _refresher() -> None:
 def health():
     with _lock:
         return jsonify(ok=_state["key"] is not None, key=_state["key"], regions=len(_state["payloads"]),
-                       built_at=_state["built_at"], build_seconds=_state["build_seconds"])
+                       built_at=_state["built_at"], build_seconds=_state["build_seconds"], wind=wind.status())
 
 
 @app.get("/api/regions")
@@ -84,6 +86,17 @@ def data():
         return jsonify(error=f"región desconocida: {region!r}", regiones=REGIONES), 404
     return Response(payload, mimetype="application/json",
                     headers={"Content-Encoding": "gzip", "X-Data-Key": key, "Cache-Control": "no-store"})
+
+
+@app.get("/api/wind")
+def wind_api():
+    region = request.args.get("region", "")
+    if region not in REGIONES:
+        return jsonify(error=f"región desconocida: {region!r}", regiones=REGIONES), 404
+    df = wind.get_wind(region, local_key(), region_points(region))
+    if df is None or df.empty:
+        return "", 204
+    return jsonify(key=local_key(), source=wind.API_URL, points=df.to_dict("records"))
 
 
 if __name__ == "__main__":
