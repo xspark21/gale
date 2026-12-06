@@ -221,16 +221,60 @@ def label_unit(name: str, unit: str) -> list:
     return [name, html.Span(f" {unit}", className="unit")]
 
 def clima_stats(series: pd.DataFrame, rows_spec) -> html.Div:
+    """
+    Tabla de estadísticos de 24 h diseñada para lectura operativa.
+
+    Vista resumen (default):
+      Variable | Actual | Δ | Mín. 24 h | Máx. 24 h
+      — lo que cambia una decisión (llevar abrigo, alertar por helada).
+
+    Vista técnica (Shift / botón Detalle):
+      añade Media y Tend. 6 h. La tendencia es la pendiente de las últimas 6 h;
+      en ciclos diarios refleja el ciclo natural, no una anomalía. Va con asterisco.
+
+    Casos especiales:
+      · Presión: Δ es 3 h, no 1 h. Una caída brusca en 3 h es el mejor indicador
+        de tormenta. En 1 h casi no se nota.
+      · Precipitación: se muestra acumulado, horas con lluvia e intensidad máxima.
+        Min/media/mediana/máx de 24 h no aportan (siempre serán 0 en días secos).
+    """
     header = [
-        "Variable", "Actual", ("Δ 1 h", "tech"), "Mín.", "Máx.",
-        ("Media", "tech"), "Mediana", ("Desv. est.", "tech"), ("Tend. 6 h", "tech"),
+        "Variable", "Actual", "Δ", "Mín. 24 h", "Máx. 24 h",
+        ("Media", "tech"), ("Tend. 6 h*", "tech"),
     ]
     rows = []
     for key, name, unit, d in rows_spec:
+        if key == "precip":
+            continue  # se maneja aparte
         s = summarize(series[key])
-        rows.append([label_unit(name, unit), num(s["actual"], d), signed(s["delta"], d), num(s["min"], d),
-                     num(s["max"], d), num(s["mean"], d), num(s["median"], d), num(s["std"], d + 1),
-                     signed(s["slope"], d + 1)])
+        if key == "presion" and len(series) >= 4:
+            # Δ 3 h para presión: mejor indicador de cambio de tiempo
+            delta = float(series["presion"].iloc[-1] - series["presion"].iloc[-4])
+        else:
+            delta = s["delta"]
+        rows.append([
+            label_unit(name, unit),
+            num(s["actual"], d),
+            signed(delta, d),
+            num(s["min"], d),
+            num(s["max"], d),
+            num(s["mean"], d),
+            signed(s["slope"], d + 1),
+        ])
+
+    # Fila de precipitación: solo lo que importa
+    last24 = series["precip"].iloc[-24:]
+    acum = float(last24.sum())
+    horas = int((last24 > 0).sum())
+    imax = float(last24.max())
+    rows.append([
+        label_unit("Precipitación", "mm"),
+        f"{acum:.1f}",
+        "—",
+        f"{horas} h lluvia",
+        f"{imax:.1f} mm/h",
+        "—", "—",
+    ])
     return table(header, rows)
 
 def aire_stats(series: pd.DataFrame, alert_aqi: int) -> html.Div:
@@ -269,77 +313,49 @@ def _axes(fig: go.Figure, T: dict) -> None:
     fig.update_yaxes(gridcolor=T["line"], zeroline=False, showline=False, nticks=3,
                      tickfont={"size": 10, "color": T["muted"]})
 
-def _main_body(latest: pd.DataFrame) -> pd.Series:
-    """Máscara de las comunas del "cuerpo principal" de una región.
+from src.geo import main_body as _main_body
 
-    Regiones como Valparaíso incluyen Isla de Pascua y Juan Fernández (a más de 1.000 km): si entran en el cálculo,
-    el encuadre abarca medio Pacífico, el centro cae en el mar y la grilla de flechas deja casi todo el continente
-    sin dibujar. Se excluyen los puntos a más de 3 rangos intercuartílicos de la mediana (mínimo 1.5°).
-    Solo se aplica a vistas regionales; en la nacional se muestra todo.
+
+def _wind_arrows_from_points(wind: pd.DataFrame, T: dict) -> go.Scattermap:
+    """Flechas de viento sobre los puntos de la grilla de Open-Meteo (una flecha por celda, sin interpolar).
+
+    La dirección de la API es "desde dónde sopla"; la flecha apunta hacia donde va (+180°). Largo proporcional a la
+    velocidad (calma <0,5 km/h no se dibuja) y limitado a ~90 % de la celda para que no se solapen. Cada flecha
+    queda centrada en su punto y lleva punta de 2 trazos.
     """
-    ok = pd.Series(True, index=latest.index)
-    if len(latest) >= 100:
-        return ok
-    for col in ("lat", "lon"):
-        v = latest[col].astype(float)
-        q1, q3 = v.quantile([0.25, 0.75])
-        fence = max(3 * (q3 - q1), 1.5)
-        ok &= (v - v.median()).abs() <= fence
-    return ok if ok.sum() >= 2 else pd.Series(True, index=latest.index)
+    from src.wind import GRID_DEG
 
+    w = wind[wind["speed_kmh"] >= 0.5]
+    lat = w["lat"].to_numpy(float)
+    lon = w["lon"].to_numpy(float)
+    toward = np.radians((w["dir_deg"].to_numpy(float) + 180.0) % 360.0)
+    length = GRID_DEG * 0.9 * np.clip(w["speed_kmh"].to_numpy(float) / 40.0, 0.25, 1.0)   # grados de latitud
+    coslat = np.maximum(np.cos(np.radians(lat)), 0.2)
 
-def _wind_arrows_trace(latest: pd.DataFrame, T: dict, n: int = 14) -> go.Scattermap:
-    latest = latest[_main_body(latest)]
-    lats = latest["lat"].to_numpy(dtype=float)
-    lons = latest["lon"].to_numpy(dtype=float)
-    ws = latest["viento"].to_numpy(dtype=float)
-    wd = latest["viento_dir"].to_numpy(dtype=float)
+    def seg(angle, size, cos_lat):
+        """Desplazamiento (en lon, en lat) de un trazo de `size` grados de latitud hacia `angle` (rad)."""
+        return size * np.sin(angle) / cos_lat, size * np.cos(angle)
 
-    lat_rng = float(lats.max() - lats.min())
-    lon_rng = float(lons.max() - lons.min())
-    pad_lat = max(0.1, lat_rng * 0.02)
-    pad_lon = max(0.1, lon_rng * 0.02)
-    grid_lat = np.linspace(lats.min() - pad_lat, lats.max() + pad_lat, n)
-    grid_lon = np.linspace(lons.min() - pad_lon, lons.max() + pad_lon, n)
-    glon, glat = np.meshgrid(grid_lon, grid_lat)
+    dx, dy = seg(toward, length, coslat)
+    tail_lon, tail_lat = lon - dx / 2, lat - dy / 2
+    tip_lon, tip_lat = lon + dx / 2, lat + dy / 2
+    xs: list = []
+    ys: list = []
+    for i in range(len(lat)):
+        xs += [float(tail_lon[i]), float(tip_lon[i]), None]
+        ys += [float(tail_lat[i]), float(tip_lat[i]), None]
+        for turn in (np.radians(150.0), np.radians(-150.0)):                # dos trazos que forman la punta
+            hx, hy = seg(toward[i] + turn, length[i] * 0.35, coslat[i])
+            xs += [float(tip_lon[i]), float(tip_lon[i] + hx), None]
+            ys += [float(tip_lat[i]), float(tip_lat[i] + hy), None]
+    return go.Scattermap(lon=xs, lat=ys, mode="lines", line={"color": T["accent"], "width": 1.8},
+                         hoverinfo="skip", showlegend=False)
 
-    d2 = (glat[..., None] - lats) ** 2 + (glon[..., None] - lons) ** 2 + 1e-6
-    w = 1.0 / d2
-    w = w / w.sum(axis=-1, keepdims=True)
-
-    nearest_dist = np.sqrt(np.min(d2, axis=-1))
-    mask = nearest_dist < 0.8
-
-    spd = np.sum(w * ws, axis=-1)
-    sin_m = np.sum(w * np.sin(np.radians(wd)), axis=-1)
-    cos_m = np.sum(w * np.cos(np.radians(wd)), axis=-1)
-    dir_from = (np.degrees(np.arctan2(sin_m, cos_m)) + 360) % 360
-    toward = (dir_from + 180) % 360
-
-    span = max(lat_rng, lon_rng)
-    arrow_max = max(0.05, span * 0.035)
-    length = arrow_max * np.clip(spd / 35.0, 0.2, 1.0)
-    coslat = np.cos(np.radians(glat))
-    dx = length * np.sin(np.radians(toward)) / np.maximum(coslat, 0.2)
-    dy = length * np.cos(np.radians(toward))
-
-    xs, ys = [], []
-    for i in range(n):
-        for j in range(n):
-            if not mask[i, j]:
-                continue
-            xs.extend([glon[i, j], glon[i, j] + dx[i, j], None])
-            ys.extend([glat[i, j], glat[i, j] + dy[i, j], None])
-
-    return go.Scattermap(
-        lon=xs, lat=ys, mode="lines",
-        line={"color": T["accent"], "width": 1.6},
-        hoverinfo="skip", showlegend=False,
-    )
 
 def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str,
                focus: dict | None = None, relayout: dict | None = None,
-               show_labels: bool = True) -> go.Figure:
+               show_labels: bool = True, wind: pd.DataFrame | None = None) -> go.Figure:
+    """`wind`: puntos de viento de Open-Meteo (lat, lon, speed_kmh, dir_deg) o None para no dibujar flechas."""
     T = theme_of(theme)
     fig = go.Figure()
 
@@ -374,8 +390,9 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             marker={"opacity": 0.55, "line": {"width": 0.4, "color": T["line"]}},
             showscale=True,
             colorbar={
-                "x": 0.02, "y": 0.98, "len": 0.28, "thickness": 10,
-                "xanchor": "left", "yanchor": "top",
+                "x": 0.98, "xanchor": "right",
+                "y": 0.98, "yanchor": "top",
+                "len": 0.22, "thickness": 10,
                 "title": {"text": unit, "side": "top", "font": {"size": 11, "color": T["fg"]}},
                 "tickfont": {"size": 10, "color": T["muted"]},
                 "outlinewidth": 0, "bgcolor": "rgba(0,0,0,0)",
@@ -383,8 +400,8 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             hovertemplate="<extra></extra>",
         ))
 
-    # VIENTO-OFF: campo vectorial de viento desactivado (IDW propio; se evaluará una API con el campo ya calculado)
-    # fig.add_trace(_wind_arrows_trace(latest, T, n=14 if len(latest) > 20 else 10))
+    if wind is not None and not wind.empty:
+        fig.add_trace(_wind_arrows_from_points(wind, T))
 
     is_sel = [e == selected for e in latest["estacion"]]
     has_st = latest["has_station"].tolist() if "has_station" in latest else [True] * len(latest)
@@ -547,84 +564,3 @@ def picked_station(click):
         return no_update
     return click["points"][0].get("customdata", no_update)
 
-def wind_arrows_figure(latest: pd.DataFrame, theme: str, n: int = 8,
-                       focus: dict | None = None, relayout: dict | None = None) -> go.Figure:
-    """Mapa con polígonos de comunas y flechas de viento interpoladas por IDW."""
-    T = theme_of(theme)
-    fig = go.Figure()
-
-    # Polígonos neutros para dar contexto geográfico
-    if _COMUNAS_GEO is not None:
-        fig.add_trace(go.Choroplethmap(
-            geojson=_geojson_for(frozenset(latest["estacion"])),
-            locations=latest["estacion"],
-            featureidkey="properties.Comuna",
-            z=[1] * len(latest),
-            colorscale=[[0, T["bg"]], [1, T["bg"]]],
-            showscale=False,
-            marker={"opacity": 0.10, "line": {"width": 0.6, "color": T["line"]}},
-            hoverinfo="skip",
-        ))
-
-    # Grilla de flechas
-    lats = latest["lat"].to_numpy(dtype=float)
-    lons = latest["lon"].to_numpy(dtype=float)
-    ws = latest["viento"].to_numpy(dtype=float)
-    wd = latest["viento_dir"].to_numpy(dtype=float)
-
-    pad = 0.35
-    grid_lat = np.linspace(lats.min() - pad, lats.max() + pad, n)
-    grid_lon = np.linspace(lons.min() - pad, lons.max() + pad, n)
-    glon, glat = np.meshgrid(grid_lon, grid_lat)
-
-    d2 = (glat[..., None] - lats) ** 2 + (glon[..., None] - lons) ** 2 + 1e-6
-    w = 1.0 / d2
-    w = w / w.sum(axis=-1, keepdims=True)
-
-    spd = np.sum(w * ws, axis=-1)
-    sin_m = np.sum(w * np.sin(np.radians(wd)), axis=-1)
-    cos_m = np.sum(w * np.cos(np.radians(wd)), axis=-1)
-    dir_from = (np.degrees(np.arctan2(sin_m, cos_m)) + 360) % 360
-    toward = (dir_from + 180) % 360
-
-    max_len = 0.12
-    length = max_len * np.clip(spd / 40.0, 0.25, 1.0)
-    coslat = np.cos(np.radians(glat))
-    dx = length * np.sin(np.radians(toward)) / np.maximum(coslat, 0.2)
-    dy = length * np.cos(np.radians(toward))
-
-    xs, ys = [], []
-    for i in range(n):
-        for j in range(n):
-            xs.extend([glon[i, j], glon[i, j] + dx[i, j], None])
-            ys.extend([glat[i, j], glat[i, j] + dy[i, j], None])
-
-    fig.add_trace(go.Scattermap(
-        lon=xs, lat=ys, mode="lines",
-        line={"color": T["accent"], "width": 1.6},
-        hoverinfo="skip", showlegend=False,
-    ))
-
-    # Estaciones como puntos de referencia
-    fig.add_trace(go.Scattermap(
-        lat=latest["lat"], lon=latest["lon"], mode="markers",
-        marker={"size": 7, "color": T["accent"], "opacity": 0.9},
-        hovertext=[f"<b>{e}</b><br>Viento: {v:.0f} km/h desde {d:.0f}°"
-                   for e, v, d in zip(latest["estacion"], latest["viento"], latest["viento_dir"])],
-        hoverinfo="text", showlegend=False,
-    ))
-
-    focus_data = focus if isinstance(focus, dict) else {}
-    seq = focus_data.get("seq", 0)
-    center = {"lat": float(glat.mean()), "lon": float(glon.mean())}
-    zoom = 8.0
-
-    cur_center = (relayout or {}).get("map.center")
-    cur_zoom = (relayout or {}).get("map.zoom")
-    if cur_center and cur_zoom is not None:
-        center, zoom = cur_center, cur_zoom
-
-    _base(fig, T, {"l": 0, "r": 0, "t": 0, "b": 0})
-    fig.update_layout(map={"style": T["map"], "center": center, "zoom": zoom},
-                      uirevision=f"wind-{seq}")
-    return fig

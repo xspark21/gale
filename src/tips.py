@@ -138,12 +138,12 @@ def aire_tip(name: str, series: pd.DataFrame, st: dict) -> html.Div:
     ], className="brief")
 
     t_rows = [["ICA", num(row["aqi"], 0), signed(st["aqi"]["delta"], 0), num(st["aqi"]["min"], 0),
-               num(st["aqi"]["max"], 0), num(st["aqi"]["mean"], 2), num(st["aqi"]["median"], 2),
+               num(st["aqi"]["max"], 0), num(st["aqi"]["mean"], 2),
                num(st["aqi"]["p95"], 2), "—", "—", str(_over_hours(series, "aqi", ALERT_AQI))]]
     for key, (label, guide, unit, d) in POLLUTANTS.items():
         s = st[key]
         t_rows.append([f"{label} ({unit})", num(s["actual"], d + 3), signed(s["delta"], d + 3), num(s["min"], d + 3),
-                       num(s["max"], d + 3), num(s["mean"], d + 3), num(s["median"], d + 3), num(s["p95"], d + 3),
+                       num(s["max"], d + 3), num(s["mean"], d + 3), num(s["p95"], d + 3),
                        num(guide, 0 if guide >= 10 else 1), f"{s['actual'] / guide * 100:.2f} %",
                        str(_over_hours(series, key, guide))])
     pm_r, (c_lo, c_hi, i_lo, i_hi) = pm25_breakpoint(row["pm25"])
@@ -156,7 +156,7 @@ def aire_tip(name: str, series: pd.DataFrame, st: dict) -> html.Div:
     ])
     tech = html.Div([
         html.Div("Estadísticos exactos de 24 h", className="tip-sec"),
-        _table(["Variable", "Actual", "Δ 1 h", "Mín.", "Máx.", "Media", "Mediana", "P95", "Guía", "% guía", "h > guía"],
+        _table(["Variable", "Actual", "Δ 1 h", "Mín.", "Máx.", "Media", "P95", "Guía", "% guía", "h > guía"],
                t_rows),
         meta,
     ], className="tech")
@@ -169,12 +169,12 @@ def aire_tip(name: str, series: pd.DataFrame, st: dict) -> html.Div:
 def clima_tip(name: str, series: pd.DataFrame, st: dict, rain: float) -> html.Div:
     row = series.iloc[-1]
     wet = int((series["precip"].iloc[-24:] > 0).sum())
-    sub = [row["region"], f" · {_source_label(row)}",
-           html.Span(f" · {num(row['lat'], 6)}, {num(row['lon'], 6)}", className="tech")]
+    sub = [row["region"], html.Span(f" · {num(row['lat'], 6)}, {num(row['lon'], 6)}", className="tech")]
 
     def line(key, label, unit, d):
         return _row(label, num(row[key], d), unit, f"Δ 1 h {signed(st[key]['delta'], d)}")
 
+    # --- Resumen (visible por defecto) ---
     brief = html.Div([
         html.Div(f"Variación en 1 h: {signed(st['temp']['delta'])} °C", className="tip-sec"),
         line("humedad", "Humedad relativa", "%", 0),
@@ -184,34 +184,66 @@ def clima_tip(name: str, series: pd.DataFrame, st: dict, rain: float) -> html.Di
         _row("Lluvia en 24 h", num(rain, 1), "mm", f"{wet} h con lluvia"),
     ], className="brief")
 
+    # --- Detalle técnico (Shift): mismo formato reducido que clima_stats ---
     t_rows = []
     for key, label, unit, d in CLIMA_ROWS:
+        if key == "precip":
+            continue  # precipitación va aparte
         s = st[key]
-        t_rows.append([f"{label} ({unit})", num(s["actual"], d + 3), signed(s["delta"], d + 3), num(s["min"], d + 3),
-                       num(s["max"], d + 3), num(s["mean"], d + 3), num(s["median"], d + 3),
-                       num(s["std"], d + 3), signed(s["slope"], d + 3)])
+        # Presión: Δ 3 h (mejor indicador de tormenta que 1 h)
+        if key == "presion" and len(series) >= 4:
+            delta = float(series["presion"].iloc[-1] - series["presion"].iloc[-4])
+        else:
+            delta = s["delta"]
+        t_rows.append([
+            f"{label} ({unit})",
+            num(s["actual"], d + 3),
+            signed(delta, d + 3),
+            num(s["min"], d + 3),
+            num(s["max"], d + 3),
+            num(s["mean"], d + 3),
+            signed(s["slope"], d + 3),
+        ])
+
+    last24 = series["precip"].iloc[-24:]
+    acum = float(last24.sum())
+    horas_lluvia = int((last24 > 0).sum())
+    imax = float(last24.max())
+    t_rows.append([
+        "Precipitación (mm)",
+        f"{acum:.1f}",
+        "—",
+        f"{horas_lluvia} h",
+        f"{imax:.1f} mm/h",
+        "—",
+        "—",
+    ])
+
     meta = _meta([
         ("Medición", f"{row['timestamp']:%Y-%m-%d %H:%M}"),
         ("Lluvia acumulada 24 h", f"{num(rain, 4)} mm en {wet} h con lluvia"),
         ("Punto de rocío", "Magnus (a = 17.62, b = 243.12) a partir de temperatura y humedad"),
-        ("Origen (simulado)",
-         "series T, RH, ws y precip de datos_simulados.csv (últimas 48 h), con ajuste por latitud "
-         f"({signed(row['lat_offset'], 4)} °C en temperatura) y gradiente espacial en el viento"
-         if row["has_station"] else
-         f"IDW (potencia {IDW_POWER}) desde las estaciones de la región; la más cercana es "
-         f"{row['nearest_station']} ({num(row['nearest_km'], 1)} km)"),
+        ("Ajuste por latitud", f"{signed(row['lat_offset'], 4)} °C sobre la serie base de temperatura"),
+        ("Origen simulado", "series T, RH, ws y precip de datos_simulados.csv (últimas 48 h)"),
+        ("Δ presión", "3 h (mejor indicador de tormenta que 1 h)"),
         ("Ventana de estadísticos", "últimas 24 h (Tend. 6 h: pendiente por hora de una recta ajustada a 6 h)"),
     ])
+
     tech = html.Div([
         html.Div("Estadísticos exactos de 24 h", className="tip-sec"),
-        _table(["Variable", "Actual", "Δ 1 h", "Mín.", "Máx.", "Media", "Mediana", "Desv. est.", "Tend. 6 h"], t_rows),
+        _table(["Variable", "Actual", "Δ", "Mín.", "Máx.", "Media", "Tend. 6 h*"], t_rows),
+        html.P(
+            "Tend. 6 h* es la pendiente de las últimas 6 h; en ciclos diarios refleja "
+            "el sol, no una anomalía. No es una predicción.",
+            className="tip-line",
+        ),
         meta,
     ], className="tech")
+
     return _tip(f"st:clima:{name}", [
         _head(name, sub, f"{num(row['temp'], 1)} °C", "Temperatura"),
         brief, tech, _foot("Clic: seleccionar"),
     ])
-
 
 # ---------------------------------------------------------------------------
 # Indicadores del inicio

@@ -25,7 +25,9 @@ import numpy as np
 import pandas as pd
 import requests
 
+from src import wind as _wind
 from src.aqi import pm25_to_aqi
+from src.geo import main_body
 from src.stats import dew_point
 
 CSV_PATH = Path("data/datos_simulados.csv")
@@ -286,7 +288,7 @@ def df_to_payload(df: pd.DataFrame) -> str:
         if c == "timestamp":
             cols[c] = df[c].dt.strftime("%Y-%m-%dT%H:%M:%S").tolist()
         else:  # NaN no existe en JSON estándar: se envía como null
-            cols[c] = [None if isinstance(v, float) and v != v else v for v in df[c].tolist()]  # noqa: PLR0124
+            cols[c] = [None if isinstance(v, float) and v != v else v for v in df[c].tolist()]
     return json.dumps(cols, separators=(",", ":"))
 
 
@@ -467,6 +469,57 @@ def load_data(key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
         if not REMOTE_FALLBACK:
             raise RuntimeError(f"Servidor de datos {DATA_URL} no disponible y TC_DATA_FALLBACK=0")
     return compute_region(key, region)
+
+
+# ---------------------------------------------------------------------------
+# Viento real (Open-Meteo). Es OPCIONAL: sin red o con TC_WIND=off devuelve None y el mapa no dibuja flechas.
+# En modo remoto la consulta la hace el PC de cómputo (/api/wind); el dashboard solo recibe los puntos.
+# ---------------------------------------------------------------------------
+def region_points(region: str) -> pd.DataFrame:
+    """Coordenadas de las comunas continentales de la región (sin islas lejanas que gastarían consultas)."""
+    cat = CATALOG_DF.loc[CATALOG_DF["region"] == region, ["lat", "lon"]]
+    return cat[main_body(cat)]
+
+
+_remote_wind: dict[str, tuple[str, pd.DataFrame | None, float]] = {}   # región -> (key, df|None, cuándo)
+_REMOTE_WIND_NEG_TTL_S = 120   # un "sin viento" del remoto se recuerda poco para no preguntar en cada render
+
+
+def _fetch_remote_wind(key: str, region: str) -> pd.DataFrame | None:
+    hit = _remote_wind.get(region)
+    if hit and hit[0] == key and (hit[1] is not None or time.monotonic() - hit[2] < _REMOTE_WIND_NEG_TTL_S):
+        return hit[1]
+    r = requests.get(f"{DATA_URL}/api/wind", params={"region": region}, timeout=REMOTE_TIMEOUT)
+    if r.status_code == 204:
+        df = None
+    else:
+        r.raise_for_status()
+        df = pd.DataFrame(r.json()["points"], columns=_wind.COLUMNS)
+    _remote_wind[region] = (key, df, time.monotonic())
+    return df
+
+
+def load_wind(key: str, region: str = DEFAULT_REGION) -> pd.DataFrame | None:
+    """Puntos de viento (lat, lon, speed_kmh, dir_deg, time_utc) de la región, o None. Nunca lanza excepciones."""
+    if _wind.WIND_MODE == "off":
+        return None
+    try:
+        if DATA_SOURCE == "remote":
+            if not _remote_down():
+                try:
+                    return _fetch_remote_wind(key, region)
+                except Exception as exc:  # noqa: BLE001
+                    _mark_remote_down(exc)
+            if not REMOTE_FALLBACK:
+                return None
+        return _wind.get_wind(region, key, region_points(region))
+    except Exception:  # noqa: BLE001
+        log.exception("Falló la carga de viento; el mapa se dibuja sin flechas")
+        return None
+
+
+def current_wind(region: str = DEFAULT_REGION) -> pd.DataFrame | None:
+    return load_wind(data_key(), region)
 
 
 def current_data(region: str = DEFAULT_REGION) -> pd.DataFrame:
