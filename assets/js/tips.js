@@ -70,11 +70,17 @@
       hide();
     }
   });
+  // mousemove se dispara decenas de veces por segundo; place() lee tamaños (fuerza layout), así que 1 vez por frame
+  var moving = false;
   document.addEventListener('mousemove', function (e) {
     if (card.style.display !== 'block') return;
-    state.x = e.clientX; state.y = e.clientY; place();
-  });
-  document.addEventListener('mouseleave', hide);
+    state.x = e.clientX; state.y = e.clientY;
+    if (moving) return;
+    moving = true;
+    requestAnimationFrame(function () { moving = false; place(); });
+  }, { passive: true });
+  // 'mouseleave' no burbujea hasta document: hay que escucharlo en <html>
+  document.documentElement.addEventListener('mouseleave', hide);
 
   /* ---- Hover sobre los mapas (Plotly): customdata = nombre de la estación ---- */
   function bindPlotly() {

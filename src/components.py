@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import uuid
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -23,7 +25,42 @@ THEMES = {
 FONT = "Source Sans 3, system-ui, sans-serif"
 GRAPH_CONFIG = {"displayModeBar": False, "responsive": True}
 _GEOJSON_PATH = Path("data/comunas_chile.geojson")
-_COMUNAS_GEO = json.loads(_GEOJSON_PATH.read_text(encoding="utf-8")) if _GEOJSON_PATH.exists() else None
+
+
+def _slim(c, nd: int = 4):
+    """Redondea coordenadas (4 decimales ≈ 11 m) y quita puntos consecutivos repetidos que quedan al redondear."""
+    if not c:
+        return c
+    if isinstance(c[0], (int, float)):
+        return [round(c[0], nd), round(c[1], nd)]
+    if isinstance(c[0][0], (int, float)):  # anillo
+        out: list = []
+        for pt in c:
+            q = [round(pt[0], nd), round(pt[1], nd)]
+            if not out or q != out[-1]:
+                out.append(q)
+        return out if len(out) >= 4 else [[round(p[0], nd), round(p[1], nd)] for p in c]
+    return [_slim(x, nd) for x in c]
+
+
+def _load_geojson() -> dict | None:
+    if not _GEOJSON_PATH.exists():
+        return None
+    g = json.loads(_GEOJSON_PATH.read_text(encoding="utf-8"))
+    for f in g["features"]:
+        f["geometry"]["coordinates"] = _slim(f["geometry"]["coordinates"])
+    return g
+
+
+# El archivo trae 14 decimales y todo Chile (≈3 MB); cada figura del mapa lo reenviaba entero al navegador.
+_COMUNAS_GEO = _load_geojson()
+
+
+@lru_cache(maxsize=64)
+def _geojson_for(names: frozenset) -> dict:
+    """Solo los polígonos de las comunas que se están dibujando (la región), cacheado."""
+    return {"type": "FeatureCollection",
+            "features": [f for f in _COMUNAS_GEO["features"] if f["properties"].get("Comuna") in names]}
 
 def theme_of(value: str | None) -> dict:
     return THEMES.get(value or "light", THEMES["light"])
@@ -46,13 +83,14 @@ def ds(v: float, d: int = 3) -> html.Span:
     return html.Span(signed(v, d), className="tech")
 
 def st_href(page: str, name: str) -> str:
-    return f"/{page}?est={name}"
+    return f"/{page}?est={quote(name)}"
 
 def st_link(page: str, name: str, text: str | None = None) -> dcc.Link:
     return dcc.Link(text or name, href=st_href(page, name), className="st-link")
 
 def info_icon(text: str, uid: str) -> html.Span:
-    return html.Span("i", className="info-icon", title=text, **{"data-help": text, "aria-label": "Más información"})
+    # sin atributo title: el navegador mostraría su tooltip nativo encima del de contextual-help.js
+    return html.Span("i", className="info-icon", **{"data-help": text, "aria-label": "Más información"})
 
 def _attr_help(text: str | None) -> dict:
     return {"data-help": text} if text else {}
@@ -157,7 +195,6 @@ def station_table(header: list, records: list[tuple[str, list]], selected: str |
             "id": {"type": "st-row", "page": page, "name": name},
             "n_clicks": 0,
             "className": "pick selected" if name == selected else "pick",
-            "title": f"Abrir detalle de {name}"
         }
         if tip_mode:
             row_kwargs["data-tip"] = f"st:{page}:{name}"
@@ -166,7 +203,7 @@ def station_table(header: list, records: list[tuple[str, list]], selected: str |
         for i, (h, c) in enumerate(zip(header, cells)):
             cls_name = ("num " if i > 0 else "") + ("tech" if is_tech(h) else "")
             if link_page and i == 0:
-                c = dcc.Link(c, href=f"/{link_page}?est={name}", className="link")
+                c = dcc.Link(c, href=st_href(link_page, name), className="link")
             tds.append(html.Td(c, className=cls_name.strip()))
         rows.append(html.Tr(tds, **row_kwargs))
     
@@ -232,7 +269,27 @@ def _axes(fig: go.Figure, T: dict) -> None:
     fig.update_yaxes(gridcolor=T["line"], zeroline=False, showline=False, nticks=3,
                      tickfont={"size": 10, "color": T["muted"]})
 
+def _main_body(latest: pd.DataFrame) -> pd.Series:
+    """Máscara de las comunas del "cuerpo principal" de una región.
+
+    Regiones como Valparaíso incluyen Isla de Pascua y Juan Fernández (a más de 1.000 km): si entran en el cálculo,
+    el encuadre abarca medio Pacífico, el centro cae en el mar y la grilla de flechas deja casi todo el continente
+    sin dibujar. Se excluyen los puntos a más de 3 rangos intercuartílicos de la mediana (mínimo 1.5°).
+    Solo se aplica a vistas regionales; en la nacional se muestra todo.
+    """
+    ok = pd.Series(True, index=latest.index)
+    if len(latest) >= 100:
+        return ok
+    for col in ("lat", "lon"):
+        v = latest[col].astype(float)
+        q1, q3 = v.quantile([0.25, 0.75])
+        fence = max(3 * (q3 - q1), 1.5)
+        ok &= (v - v.median()).abs() <= fence
+    return ok if ok.sum() >= 2 else pd.Series(True, index=latest.index)
+
+
 def _wind_arrows_trace(latest: pd.DataFrame, T: dict, n: int = 14) -> go.Scattermap:
+    latest = latest[_main_body(latest)]
     lats = latest["lat"].to_numpy(dtype=float)
     lons = latest["lon"].to_numpy(dtype=float)
     ws = latest["viento"].to_numpy(dtype=float)
@@ -308,7 +365,7 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
 
     if _COMUNAS_GEO is not None:
         fig.add_trace(go.Choroplethmap(
-            geojson=_COMUNAS_GEO,
+            geojson=_geojson_for(frozenset(latest["estacion"])),
             locations=latest["estacion"],
             featureidkey="properties.Comuna",
             z=z_vals,
@@ -326,9 +383,13 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             hovertemplate="<extra></extra>",
         ))
 
-    fig.add_trace(_wind_arrows_trace(latest, T, n=14 if len(latest) > 20 else 10))
+    # VIENTO-OFF: campo vectorial de viento desactivado (IDW propio; se evaluará una API con el campo ya calculado)
+    # fig.add_trace(_wind_arrows_trace(latest, T, n=14 if len(latest) > 20 else 10))
 
     is_sel = [e == selected for e in latest["estacion"]]
+    has_st = latest["has_station"].tolist() if "has_station" in latest else [True] * len(latest)
+    # tamaño: seleccionada > con estación > modelada (IDW), para que el mapa muestre de dónde sale cada dato
+    sizes = [16 if s else (12 if h else 8) for s, h in zip(is_sel, has_st)]
 
     if show_labels:
         if mode == "clima":
@@ -341,7 +402,7 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         fig.add_trace(go.Scattermap(
             lat=latest["lat"], lon=latest["lon"], mode="markers+text",
             customdata=latest["estacion"],
-            marker={"size": [16 if s else 11 for s in is_sel], "color": T["accent"], "opacity": 1},
+            marker={"size": sizes, "color": T["accent"], "opacity": 1},
             text=labels, textposition="top center",
             textfont={"family": FONT, "size": 11, "color": T["fg"]},
             hovertemplate="<extra></extra>",
@@ -350,7 +411,7 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         fig.add_trace(go.Scattermap(
             lat=latest["lat"], lon=latest["lon"], mode="markers",
             customdata=latest["estacion"],
-            marker={"size": [14 if s else 8 for s in is_sel], "color": T["accent"], "opacity": 1},
+            marker={"size": sizes, "color": T["accent"], "opacity": 1},
             hovertemplate="<extra></extra>",
         ))
 
@@ -368,9 +429,10 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
             cur_zoom = 8.2
 
     if not cur_center or cur_zoom is None:
-        lat_rng = float(latest["lat"].max() - latest["lat"].min())
-        lon_rng = float(latest["lon"].max() - latest["lon"].min())
-        cur_center = {"lat": float(latest["lat"].mean()), "lon": float(latest["lon"].mean())}
+        body = latest[_main_body(latest)]
+        lat_rng = float(body["lat"].max() - body["lat"].min())
+        lon_rng = float(body["lon"].max() - body["lon"].min())
+        cur_center = {"lat": float(body["lat"].mean()), "lon": float(body["lon"].mean())}
         span = max(lat_rng, lon_rng * 0.7)
         if span < 0.3: cur_zoom = 10.5
         elif span < 1: cur_zoom = 8.5
@@ -494,7 +556,7 @@ def wind_arrows_figure(latest: pd.DataFrame, theme: str, n: int = 8,
     # Polígonos neutros para dar contexto geográfico
     if _COMUNAS_GEO is not None:
         fig.add_trace(go.Choroplethmap(
-            geojson=_COMUNAS_GEO,
+            geojson=_geojson_for(frozenset(latest["estacion"])),
             locations=latest["estacion"],
             featureidkey="properties.Comuna",
             z=[1] * len(latest),

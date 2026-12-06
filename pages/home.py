@@ -5,9 +5,24 @@ import dash
 from dash import Input, Output, callback, dcc, html
 
 from src.aqi import POLLUTANTS, aqi_category
-from src.components import fill, line_figure, metric, num, pairs, panel, signed, station_table, st_link
+from src.components import (
+    fill,
+    line_figure,
+    metric,
+    num,
+    pairs,
+    panel,
+    signed,
+    st_link,
+    station_table,
+)
 from src.data import (
-    ALERT_AQI, DEFAULT_REGION, current_data, latest_rows, network_hourly, rain_24h,
+    ALERT_AQI,
+    DEFAULT_REGION,
+    current_data,
+    latest_rows,
+    network_hourly,
+    rain_24h,
 )
 
 dash.register_page(__name__, path="/", name="Inicio", title="Red de monitoreo · Inicio", order=0)
@@ -37,7 +52,7 @@ layout = html.Div(className="view home", children=[
               actions=dcc.Link("Abrir el control del aire", href="/aire", className="link"), cls="grow"),
     ]),
     panel("Alertas activas", html.Div(id="home-alerts"),
-          sub=f"Estaciones con ICA sobre {ALERT_AQI}. Datos simulados, no estaciones físicas."),
+          sub=f"Comunas con ICA sobre {ALERT_AQI}. Datos simulados, no estaciones físicas."),
 ])
 
 @callback(
@@ -45,7 +60,7 @@ layout = html.Div(className="view home", children=[
     Output("home-metrics", "children"), Output("home-clima-fig", "figure"),
     Output("home-clima-pairs", "children"), Output("home-aire-fig", "figure"),
     Output("home-aire-pairs", "children"), Output("home-alerts", "children"),
-    Input("refresh", "n_intervals"), Input("region-select", "value"), Input("theme", "data"),
+    Input("data-key", "data"), Input("region-select", "value"), Input("theme", "data"),
 )
 def update_home(_, region, theme):
     region = region or DEFAULT_REGION
@@ -64,14 +79,16 @@ def update_home(_, region, theme):
     desc = (f"Esta red mide el clima de superficie y la calidad del aire en {n_est} comunas de {region}. "
             f"Aquí está el resumen; Clima y Aire muestran el detalle por comuna. "
             f"Las comunas son simuladas; no corresponden a estaciones físicas de monitoreo.")
-    status = f"{n_est} de {n_est} comunas con datos. Última medición {latest['timestamp'].max():%d-%m-%Y %H:%M}."
+    n_st = int(latest["has_station"].sum())
+    status = (f"{n_est} comunas: {n_st} con estación y {n_est - n_st} modeladas por IDW. "
+              f"Última medición {latest['timestamp'].max():%d-%m-%Y %H:%M}.")
 
     metrics = [
-        metric("Temperatura media", f"{now['temp']:.1f} °C", f"De {coldest['temp']:.1f} a {hottest['temp']:.1f} °C entre estaciones", href="/clima", tip="kpi:temp"),
+        metric("Temperatura media", f"{now['temp']:.1f} °C", f"De {coldest['temp']:.1f} a {hottest['temp']:.1f} °C entre comunas", href="/clima", tip="kpi:temp"),
         metric("Humedad media", f"{now['humedad']:.0f} %", f"{signed(now['humedad'] - prev24['humedad'], 0)} puntos desde ayer", href="/clima", tip="kpi:humedad"),
         metric("Lluvia en 24 h", f"{rain.mean():.1f} mm", f"Máximo {rain.max():.1f} mm en {rain.idxmax()}", href="/clima", tip="kpi:lluvia"),
         metric("ICA medio", str(net_aqi), f"{cat['label']}, {signed(now['aqi'] - prev24['aqi'], 0)} desde ayer", href="/aire", tip="kpi:aqi"),
-        metric("Estaciones en alerta", f"{len(alerts)} de {n_est}", f"Mayor ICA: {worst['estacion']}, {int(worst['aqi'])}", href="/aire", tip="kpi:alertas"),
+        metric("Comunas en alerta", f"{len(alerts)} de {n_est}", f"Mayor ICA: {worst['estacion']}, {int(worst['aqi'])}", href="/aire", tip="kpi:alertas"),
     ]
 
     clima_pairs = pairs([
@@ -90,7 +107,7 @@ def update_home(_, region, theme):
     ])
 
     if alerts.empty:
-        alert_view = html.P("Sin alertas: todas las estaciones están bajo el umbral.", className="notes")
+        alert_view = html.P("Sin alertas: todas las comunas están bajo el umbral.", className="notes")
     else:
         records = []
         for _, r in alerts.head(4).iterrows():

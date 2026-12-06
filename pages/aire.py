@@ -1,4 +1,4 @@
-"""Aire: mapa del ICA con estaciones reales, modelo IDW y tarjetas de hover."""
+"""Aire: mapa del ICA por comuna (con estación o modelada por IDW) y tarjetas de hover."""
 import dash
 from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
 
@@ -29,14 +29,14 @@ ICA_HELP = ("Riesgo respiratorio ahora mismo, según la escala EPA calculada con
             "151–200: toda la población debería reducir actividad al aire libre. "
             "Sobre 200: evita salir si puedes.")
 
-MODEL_HELP = ("Cada comuna se colorea con su ICA. Los puntos son estaciones reales; el resto de comunas "
-              "se estiman por IDW desde las estaciones de la región, corrigiendo por viento (dispersa) "
-              "y lluvia (lava la atmósfera). La columna 'Fuente' de la tabla indica si el dato es medido o modelado.")
+MODEL_HELP = ("Cada comuna se colorea con su ICA. Los puntos grandes son comunas con estación (serie simulada del CSV); "
+              "las demás se estiman por IDW desde las estaciones de la región, corrigiendo por viento (dispersa) "
+              "y lluvia (lava la atmósfera). La columna 'Fuente' de la tabla indica de cuál de los dos casos viene cada dato.")
 
 layout = html.Div(className="view split", children=[
     dcc.Store(id="aire-view", data="tabla"),
     html.Div(className="col", children=[
-        panel("Mapa de comunas", fill("aire-map"), sub="Color: ICA (medido o modelado). Puntos: estaciones reales", help_text=MODEL_HELP, cls="grow"),
+        panel("Mapa de comunas", fill("aire-map"), sub="Color: ICA. Punto grande: con estación. Punto chico: modelada", help_text=MODEL_HELP, cls="grow"),
         panel("Comunas de la red", html.Div(id="aire-network", className="net-body"),
               sub="Última medición, ordenada por ICA",
               actions=[html.Button("Tabla", id="view-tabla", className="seg on", n_clicks=0, type="button"),
@@ -60,7 +60,7 @@ def switch_view(*_):
 @callback(
     Output("aire-head", "children"), Output("aire-stats", "children"), Output("aire-notes", "children"),
     Output("aire-map", "figure"), Output("aire-series", "figure"), Output("aire-network", "children"),
-    Input("refresh", "n_intervals"), Input("station", "data"), Input("region-select", "value"),
+    Input("data-key", "data"), Input("station", "data"), Input("region-select", "value"),
     Input("map-focus", "data"), Input("theme", "data"), Input("aire-view", "data"),
     State("aire-map", "relayoutData"),
 )
@@ -87,7 +87,7 @@ def update_aire(_, station, region, focus, theme, view, relayout):
     ]
 
     ratio = row["pm25"] / row["pm10"]
-    src = "medido en estación" if measured else f"modelado por IDW desde {row['nearest_station']}"
+    src = "serie de la estación (simulada)" if measured else f"modelado por IDW desde {row['nearest_station']}"
     notes = dual(
         f"Ventana de 24 h. Dato {src}. Guía OMS 24 h.",
         f"Ventana de 24 h. Media y P95 responden preguntas distintas. Horas sobre guía cuenta las últimas 24 h sobre el umbral; para el ICA, sobre {ALERT_AQI}. El ICA se calcula con PM2.5 (escala EPA). Relación PM2.5/PM10 actual: {num(ratio, 4)}. Dato {src}. Fuentes: EPA y OMS."
@@ -99,15 +99,15 @@ def update_aire(_, station, region, focus, theme, view, relayout):
         ordered = latest.sort_values(["has_station", "aqi"], ascending=[False, False])
         records = []
         for _, r in ordered.iterrows():
-            src_col = "Medido" if r["has_station"] else f"Modelado ({r['nearest_km']:.0f} km)"
+            src_col = "Estación" if r["has_station"] else f"Modelado ({r['nearest_km']:.0f} km)"
             records.append((r["estacion"], [r["estacion"], str(int(r["aqi"])), aqi_category(r["aqi"])["label"], num(r["pm25"]), num(r["pm10"]), num(r["o3"], 0), num(r["no2"]), src_col, dn(r["pm25"]), dn(r["aqi"])]))
         
         header = ["Comuna", "ICA", "Categoría", "PM2.5", "PM10", "O₃", "NO₂", "Fuente", ("PM2.5 exacto", "tech"), ("ICA exacto", "tech")]
         st_only = latest[latest["has_station"]]
         if not st_only.empty:
             mean, std = st_only[["aqi", "pm25", "pm10", "o3", "no2"]].mean(), st_only[["aqi", "pm25", "pm10", "o3", "no2"]].std(ddof=1)
-            foot = [["Media", num(mean["aqi"], 0), "", num(mean["pm25"]), num(mean["pm10"]), num(mean["o3"], 0), num(mean["no2"]), "", "", ""],
-                    ["Desv. est.", num(std["aqi"], 0), "", num(std["pm25"]), num(std["pm10"]), num(std["o3"], 0), num(std["no2"]), "", "", ""]]
+            foot = [["Media (con estación)", num(mean["aqi"], 0), "", num(mean["pm25"]), num(mean["pm10"]), num(mean["o3"], 0), num(mean["no2"]), "", "", ""],
+                    ["Desv. est. (con estación)", num(std["aqi"], 0), "", num(std["pm25"]), num(std["pm10"]), num(std["o3"], 0), num(std["no2"]), "", "", ""]]
         else:
             foot = None
         network = station_table(header, records, station, foot, "aire", tip_mode=True, link_page="clima")

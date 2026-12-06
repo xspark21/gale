@@ -46,17 +46,15 @@ def aqi_category(aqi: float) -> dict:
             return {"label": label, "advice": advice}
     return {"label": AQI_LEVELS[-1][1], "advice": AQI_LEVELS[-1][2]}
 
+
 def pm25_breakpoint(pm25: float) -> tuple[float, tuple[float, float, int, int]]:
-    breaks = [
-        (0.0, 12.0, 0, 50),
-        (12.1, 35.4, 51, 100),
-        (35.5, 55.4, 101, 150),
-        (55.5, 150.4, 151, 200),
-        (150.5, 250.4, 201, 300),
-        (250.5, 350.4, 301, 400),
-        (350.5, 500.4, 401, 500),
-    ]
-    for c_lo, c_hi, i_lo, i_hi in breaks:
-        if pm25 <= c_hi:
-            return round(pm25, 1), (c_lo, c_hi, i_lo, i_hi)
-    return round(pm25, 1), (350.5, 500.4, 401, 500)
+    """PM2.5 redondeado (0.1) y el tramo EPA (c_lo, c_hi, i_lo, i_hi) con el que `pm25_to_aqi` calcula el ICA.
+
+    Usa la MISMA tabla que `pm25_to_aqi`; si se duplicaran los cortes, la tarjeta de detalle podría mostrar un
+    tramo distinto del que realmente produjo el valor.
+    """
+    pm25 = max(0.0, round(float(pm25), 1))
+    for bp in _PM25_BREAKPOINTS:
+        if pm25 <= bp[1]:
+            return pm25, bp
+    return pm25, _PM25_BREAKPOINTS[-1]

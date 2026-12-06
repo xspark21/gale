@@ -11,13 +11,19 @@ Estrategia de asignación de estaciones:
 """
 from __future__ import annotations
 
+import json
+import logging
+import os
+import time
 import unicodedata
+import zlib
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
 from src.aqi import pm25_to_aqi
 from src.stats import dew_point
@@ -211,19 +217,91 @@ STATIONS = [
 # ---------------------------------------------------------------------------
 # Generación de datos
 # ---------------------------------------------------------------------------
-_EMPTY_COLS = ["timestamp", "estacion", "region", "lat", "lon",
-               "temp", "humedad", "viento", "viento_dir", "precip", "presion",
-               "pm25", "pm10", "o3", "no2", "so2", "co",
-               "rocio", "aqi", "has_station", "nearest_station", "nearest_km"]
-
-
 def _empty_df() -> pd.DataFrame:
     return pd.DataFrame(columns=_EMPTY_COLS)
 
 
-@lru_cache(maxsize=16)
-def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
-    now = datetime.fromisoformat(minute_key).replace(minute=0, second=0)
+# ---------------------------------------------------------------------------
+# Origen de los datos: "local" (este proceso los calcula) o "remote" (los pide al PC de cómputo)
+# ---------------------------------------------------------------------------
+# PC de cómputo:        python data_server.py                       (calcula y sirve /api/...)
+# PC de visualización:  TC_DATA_SOURCE=remote TC_DATA_URL=http://IP:8100 python main.py
+log = logging.getLogger("tablero.data")
+DATA_SOURCE = os.getenv("TC_DATA_SOURCE", "local").strip().lower()      # local | remote
+DATA_URL = os.getenv("TC_DATA_URL", "http://127.0.0.1:8100").rstrip("/")
+REMOTE_TIMEOUT = float(os.getenv("TC_REMOTE_TIMEOUT", "8"))           # s por petición de datos
+REMOTE_FALLBACK = os.getenv("TC_DATA_FALLBACK", "1") != "0"           # si el remoto cae, calcular local
+_REMOTE_RETRY_S = 30        # tras un fallo no se reintenta durante este tiempo (evita esperar el timeout en cada callback)
+_REMOTE_KEY_TTL_S = 20      # cada cuánto se pregunta al remoto cuál es la clave horaria vigente
+_remote = {"key": None, "checked": 0.0, "down_until": 0.0}
+
+
+def local_key() -> str:
+    """Clave horaria según el reloj de este equipo. Las series se anclan a la hora en punto: solo cambian cada hora."""
+    return datetime.now().replace(minute=0, second=0, microsecond=0).isoformat()
+
+
+def _remote_down() -> bool:
+    return time.monotonic() < _remote["down_until"]
+
+
+def _mark_remote_down(exc: Exception) -> None:
+    _remote["down_until"] = time.monotonic() + _REMOTE_RETRY_S
+    log.warning("Servidor de datos %s no responde (%s). %s", DATA_URL, exc,
+                "Se calcula localmente." if REMOTE_FALLBACK else "Sin respaldo local: los callbacks fallarán.")
+
+
+def data_key() -> str:
+    """Clave de caché de los datos.
+
+    En modo remoto manda el reloj del PC de cómputo (no el de este equipo), así los dos PCs nunca discrepan
+    de hora ni de zona horaria. Si el remoto no responde se usa la última clave conocida o la local.
+    """
+    if DATA_SOURCE != "remote":
+        return local_key()
+    now = time.monotonic()
+    if (_remote["key"] is None or now - _remote["checked"] > _REMOTE_KEY_TTL_S) and not _remote_down():
+        try:
+            r = requests.get(f"{DATA_URL}/api/health", timeout=2)
+            r.raise_for_status()
+            _remote.update(key=r.json()["key"], checked=now)
+        except Exception as exc:  # noqa: BLE001
+            _mark_remote_down(exc)
+    return _remote["key"] or local_key()
+
+
+def data_source_label() -> str:
+    """Texto corto para el navbar."""
+    if DATA_SOURCE != "remote":
+        return "Datos simulados"
+    host = DATA_URL.split("://", 1)[-1]
+    return f"Datos simulados · remoto {host}" + (" (sin conexión: cálculo local)" if _remote_down() else "")
+
+
+# Transporte DataFrame <-> JSON (lo usan data_server.py y el cliente remoto; mismo formato en ambos lados).
+# Se usa `json` de Python y no DataFrame.to_json porque este último limita a 15 cifras y cambiaría el último dígito.
+def df_to_payload(df: pd.DataFrame) -> str:
+    cols = {}
+    for c in df.columns:
+        if c == "timestamp":
+            cols[c] = df[c].dt.strftime("%Y-%m-%dT%H:%M:%S").tolist()
+        else:  # NaN no existe en JSON estándar: se envía como null
+            cols[c] = [None if isinstance(v, float) and v != v else v for v in df[c].tolist()]  # noqa: PLR0124
+    return json.dumps(cols, separators=(",", ":"))
+
+
+def df_from_payload(text: str) -> pd.DataFrame:
+    df = pd.DataFrame(json.loads(text))
+    # mismo tipo (y resolución) que produce date_range al calcular localmente, para que ambos modos sean idénticos
+    df["timestamp"] = pd.to_datetime(df["timestamp"], format="%Y-%m-%dT%H:%M:%S").astype(
+        pd.date_range("2000-01-01", periods=1, freq="h").dtype)
+    return df
+
+
+@lru_cache(maxsize=2 * len(REGIONES) + 2)
+def compute_region(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
+    """Simula y modela (IDW) los datos de una región. Es la parte cara: en modo remoto solo corre en el PC de cómputo."""
+    now = datetime.fromisoformat(minute_key).replace(minute=0, second=0, microsecond=0)
     raw = pd.read_csv(CSV_PATH).tail(HOURS).copy()
     times = pd.date_range(end=now, periods=len(raw), freq="h")
     hour = times.hour.to_numpy()
@@ -233,7 +311,8 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
     if subset.empty:
         subset = CATALOG_DF[CATALOG_DF["region"] == DEFAULT_REGION].reset_index(drop=True)
 
-    rng = np.random.default_rng(abs(hash(region)) % (2**32))
+    # crc32 y no hash(): hash() de un str cambia en cada proceso (PYTHONHASHSEED) y los datos no serían reproducibles
+    rng = np.random.default_rng(zlib.crc32(region.encode("utf-8")))
     frames = []
 
     # --- Estaciones reales ---
@@ -260,13 +339,12 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
             + rng.normal(0, 1.5, len(raw)),
             0, None,
         )
-        viento_dir = np.clip(
+        viento_dir = (
             240 + 30 * np.sin(hour / 24 * 2 * np.pi)
             + 45 * spatial
             + lat_grad * 3
-            + rng.normal(0, 25, len(raw)),
-            0, 360,
-        )
+            + rng.normal(0, 25, len(raw))
+        ) % 360
         rain = raw["precip"].to_numpy()
 
         frames.append(pd.DataFrame({
@@ -370,18 +448,42 @@ def load_data(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
     df["rocio"] = dew_point(df["temp"], df["humedad"])
     df["aqi"] = df["pm25"].apply(pm25_to_aqi)
     return df
-def current_data(region: str = DEFAULT_REGION) -> pd.DataFrame:
-    return load_data(datetime.now().replace(second=0, microsecond=0).isoformat(), region=region)
+@lru_cache(maxsize=2 * len(REGIONES) + 2)
+def _fetch_remote(key: str, region: str) -> pd.DataFrame:
+    """Pide la región al PC de cómputo. Si falla lanza excepción y lru_cache no guarda el fallo."""
+    r = requests.get(f"{DATA_URL}/api/data", params={"region": region}, timeout=REMOTE_TIMEOUT)
+    r.raise_for_status()
+    return df_from_payload(r.text)
 
-@lru_cache(maxsize=2)
-def country_data(minute_key: str) -> pd.DataFrame:
-    """Todas las regiones concatenadas, usando el mismo minuto para el caché."""
-    frames = []
-    for region in REGIONES:
-        df = load_data(minute_key, region=region)
-        if not df.empty:
-            frames.append(df)
-    return pd.concat(frames, ignore_index=True) if frames else _empty_df()
+
+def load_data(key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
+    """Datos de una región para la clave horaria `key`, venga de este proceso o del PC de cómputo."""
+    if DATA_SOURCE == "remote":
+        if not _remote_down():
+            try:
+                return _fetch_remote(key, region)
+            except Exception as exc:  # noqa: BLE001
+                _mark_remote_down(exc)
+        if not REMOTE_FALLBACK:
+            raise RuntimeError(f"Servidor de datos {DATA_URL} no disponible y TC_DATA_FALLBACK=0")
+    return compute_region(key, region)
+
+
+def current_data(region: str = DEFAULT_REGION) -> pd.DataFrame:
+    return load_data(data_key(), region=region)
+
+
+# PAIS-OFF: vista nacional desactivada (reunir las 16 regiones costaba ~0,7 s y 1,8 MB de mapa)
+# @lru_cache(maxsize=2)
+# def country_data(key: str) -> pd.DataFrame:
+#     """Todas las regiones concatenadas (misma clave horaria que `load_data`, así reutiliza su caché)."""
+#     frames = [df for df in (load_data(key, region=r) for r in REGIONES) if not df.empty]
+#     return pd.concat(frames, ignore_index=True) if frames else _empty_df()
+#
+#
+# def current_country() -> pd.DataFrame:
+#     return country_data(data_key())
+
 
 def latest_rows(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or "timestamp" not in df.columns:

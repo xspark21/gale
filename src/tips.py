@@ -11,12 +11,26 @@ Claves: `st:aire:<estación>`, `st:clima:<estación>`, `kpi:<nombre>`.
 """
 from __future__ import annotations
 
+from functools import lru_cache
+
 import pandas as pd
 from dash import html
 
 from src.aqi import AQI_LEVELS, POLLUTANTS, aqi_category, pm25_breakpoint
 from src.components import num, signed
-from src.data import ALERT_AQI, CLIMA_ROWS, current_data, latest_rows, rain_24h
+from src.data import (
+    ALERT_AQI,
+    CLIMA_ROWS,
+    IDW_POWER,
+    RAIN_DECAY,
+    RAIN_REF_MM,
+    WIND_DECAY,
+    WIND_REF_KMH,
+    current_data,
+    data_key,
+    latest_rows,
+    rain_24h,
+)
 from src.stats import summarize
 
 STAT_KEYS = ["aqi", "pm25", "pm10", "o3", "no2", "so2", "co", "temp", "humedad", "rocio", "viento", "presion", "precip"]
@@ -87,6 +101,20 @@ def _aqi_scale(aqi: float) -> html.Div:
 # ---------------------------------------------------------------------------
 # Estaciones
 # ---------------------------------------------------------------------------
+def _source_label(row) -> str:
+    if row["has_station"]:
+        return "Con estación"
+    return f"Modelada por IDW · {row['nearest_km']:.0f} km de {row['nearest_station']}"
+
+
+def _origin_aire(row) -> str:
+    if row["has_station"]:
+        return f"datos_simulados.csv, columna {row['sim_col']} × {num(row['escala'], 4)}"
+    return (f"IDW (potencia {IDW_POWER}) desde las estaciones de la región; la más cercana es {row['nearest_station']} "
+            f"({num(row['nearest_km'], 1)} km). PM2.5 × (1 − {WIND_DECAY}·min(viento/{WIND_REF_KMH:g}, 1)) "
+            f"× (1 − {RAIN_DECAY}·min(lluvia/{RAIN_REF_MM:g}, 1))")
+
+
 def _over_hours(series: pd.DataFrame, key: str, limit: float) -> int:
     return int((series[key].iloc[-24:] > limit).sum())
 
@@ -94,7 +122,8 @@ def _over_hours(series: pd.DataFrame, key: str, limit: float) -> int:
 def aire_tip(name: str, series: pd.DataFrame, st: dict) -> html.Div:
     row = series.iloc[-1]
     cat = aqi_category(row["aqi"])
-    sub = [row["region"], html.Span(f" · {num(row['lat'], 6)}, {num(row['lon'], 6)}", className="tech")]
+    sub = [row["region"], f" · {_source_label(row)}",
+           html.Span(f" · {num(row['lat'], 6)}, {num(row['lon'], 6)}", className="tech")]
 
     rows = []
     for key in ("pm25", "pm10", "o3", "no2"):
@@ -122,7 +151,7 @@ def aire_tip(name: str, series: pd.DataFrame, st: dict) -> html.Div:
         ("Medición", f"{row['timestamp']:%Y-%m-%d %H:%M}"),
         ("Cálculo del ICA", f"f(PM2.5 = {num(pm_r, 1)}) · tramo EPA {c_lo}–{c_hi} µg/m³ → {i_lo}–{i_hi}"),
         ("PM2.5 / PM10", num(row["pm25"] / row["pm10"], 4)),
-        ("Origen simulado", f"datos_simulados.csv, columna {row['sim_col']} × {num(row['escala'], 4)}"),
+        ("Origen (simulado)", _origin_aire(row)),
         ("Ventana de estadísticos", "últimas 24 h (Δ: respecto de 1 h antes; P95: percentil 95)"),
     ])
     tech = html.Div([
@@ -140,7 +169,8 @@ def aire_tip(name: str, series: pd.DataFrame, st: dict) -> html.Div:
 def clima_tip(name: str, series: pd.DataFrame, st: dict, rain: float) -> html.Div:
     row = series.iloc[-1]
     wet = int((series["precip"].iloc[-24:] > 0).sum())
-    sub = [row["region"], html.Span(f" · {num(row['lat'], 6)}, {num(row['lon'], 6)}", className="tech")]
+    sub = [row["region"], f" · {_source_label(row)}",
+           html.Span(f" · {num(row['lat'], 6)}, {num(row['lon'], 6)}", className="tech")]
 
     def line(key, label, unit, d):
         return _row(label, num(row[key], d), unit, f"Δ 1 h {signed(st[key]['delta'], d)}")
@@ -164,8 +194,12 @@ def clima_tip(name: str, series: pd.DataFrame, st: dict, rain: float) -> html.Di
         ("Medición", f"{row['timestamp']:%Y-%m-%d %H:%M}"),
         ("Lluvia acumulada 24 h", f"{num(rain, 4)} mm en {wet} h con lluvia"),
         ("Punto de rocío", "Magnus (a = 17.62, b = 243.12) a partir de temperatura y humedad"),
-        ("Ajuste por latitud", f"{signed(row['lat_offset'], 4)} °C sobre la serie base de temperatura"),
-        ("Origen simulado", "series T, RH, ws y precip de datos_simulados.csv (últimas 48 h)"),
+        ("Origen (simulado)",
+         "series T, RH, ws y precip de datos_simulados.csv (últimas 48 h), con ajuste por latitud "
+         f"({signed(row['lat_offset'], 4)} °C en temperatura) y gradiente espacial en el viento"
+         if row["has_station"] else
+         f"IDW (potencia {IDW_POWER}) desde las estaciones de la región; la más cercana es "
+         f"{row['nearest_station']} ({num(row['nearest_km'], 1)} km)"),
         ("Ventana de estadísticos", "últimas 24 h (Tend. 6 h: pendiente por hora de una recta ajustada a 6 h)"),
     ])
     tech = html.Div([
@@ -193,33 +227,33 @@ def _kpi_tip(key: str, title: str, values: pd.Series, unit: str, d: int, definit
     ], className="brief")
     st = html.Div([
         html.Div("Resumen entre estaciones", className="tip-sec"),
-        _meta([("Estaciones", str(len(values))), ("Media", f"{num(values.mean(), d + 3)} {unit}"),
+        _meta([("Comunas", str(len(values))), ("Media", f"{num(values.mean(), d + 3)} {unit}"),
                ("Desv. est.", f"{num(values.std(ddof=1), d + 3)} {unit}"),
                ("Mínimo", f"{num(values.min(), d + 3)} {unit} · {values.idxmin()}"),
                ("Máximo", f"{num(values.max(), d + 3)} {unit} · {values.idxmax()}"),
                ("Definición", definition)]),
-        html.Div(f"Todas las estaciones, de mayor a menor ({unit})", className="tip-sec"),
+        html.Div(f"Todas las comunas, de mayor a menor ({unit})", className="tip-sec"),
         html.Div([html.Div([html.Span(n), html.Span(num(v, d + 3), className="over" if over is not None and v > over else "")],
                            className="tip-li") for n, v in ordered.items()], className="tip-cols"),
     ], className="tech")
     return _tip(f"kpi:{key}", [
-        _head(title, "Red de la región", big, ""), brief, st, _foot(f"Clic: abrir {PAGE_NAME[page]}"),
+        _head(title, "Comunas de la región", big, ""), brief, st, _foot(f"Clic: abrir {PAGE_NAME[page]}"),
     ])
 
 
 def kpi_tips(latest: pd.DataFrame, rain: pd.Series) -> list[html.Div]:
     ts = f"{latest['timestamp'].max():%d-%m %H:%M}"
-    base = f"Promedio simple de las estaciones en la última medición ({ts})"
+    base = f"Promedio simple de las comunas en la última medición ({ts})"
     idx = latest.set_index("estacion")
     alerts = int((idx["aqi"] > ALERT_AQI).sum())
     return [
         _kpi_tip("temp", "Temperatura media", idx["temp"], "°C", 1, base, "clima", f"{idx['temp'].mean():.1f} °C"),
         _kpi_tip("humedad", "Humedad media", idx["humedad"], "%", 0, base, "clima", f"{idx['humedad'].mean():.0f} %"),
-        _kpi_tip("lluvia", "Lluvia en 24 h", rain, "mm", 1, "Promedio de la lluvia acumulada en 24 h por estación",
+        _kpi_tip("lluvia", "Lluvia en 24 h", rain, "mm", 1, "Promedio de la lluvia acumulada en 24 h por comuna",
                  "clima", f"{rain.mean():.1f} mm"),
         _kpi_tip("aqi", "ICA medio", idx["aqi"].astype(float), "", 0, base, "aire", f"{idx['aqi'].mean():.0f}"),
-        _kpi_tip("alertas", "Estaciones en alerta", idx["aqi"].astype(float), "ICA", 0,
-                 f"Estaciones con ICA sobre {ALERT_AQI} (en negrita en el detalle)", "aire",
+        _kpi_tip("alertas", "Comunas en alerta", idx["aqi"].astype(float), "ICA", 0,
+                 f"Comunas con ICA sobre {ALERT_AQI} (en negrita en el detalle)", "aire",
                  f"{alerts} de {len(idx)}", over=ALERT_AQI),
     ]
 
@@ -228,6 +262,12 @@ def kpi_tips(latest: pd.DataFrame, rain: pd.Series) -> list[html.Div]:
 # Banco completo
 # ---------------------------------------------------------------------------
 def build_bank(region: str) -> list[html.Div]:
+    """Banco de tarjetas de la región; se arma una vez por hora (los datos solo cambian al cambiar la hora)."""
+    return _bank(region, data_key())
+
+
+@lru_cache(maxsize=4)
+def _bank(region: str, _key: str) -> list[html.Div]:
     df = current_data(region)
     latest = latest_rows(df)
     rain = rain_24h(df)

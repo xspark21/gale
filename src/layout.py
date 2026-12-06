@@ -19,8 +19,9 @@ from src.data import (
     DEFAULT_STATION,
     REGIONES,
     current_data,
+    data_key,
+    data_source_label,
     default_station_for,
-    latest_rows,
 )
 from src.tips import build_bank
 
@@ -65,7 +66,7 @@ def navbar() -> html.Header:
                 persistence=True, persistence_type="session",
             ),
             html.Span(id="stamp"),
-            html.Span("Datos simulados"),
+            html.Span(data_source_label()),
             html.Button("Detalle", id="detail-toggle", className="toggle detail-toggle", n_clicks=0, type="button"),
             html.Button("Modo oscuro", id="theme-toggle", className="toggle", n_clicks=0, type="button"),
         ]),
@@ -75,6 +76,9 @@ def navbar() -> html.Header:
 def create_layout() -> html.Div:
     return html.Div(className="app", children=[
         dcc.Interval(id="refresh", interval=60_000, n_intervals=0),
+        # Los datos se anclan a la hora en punto: los callbacks escuchan esta clave (cambia 1 vez por hora)
+        # y no el reloj de 60 s, que recalculaba y reenviaba todo cada minuto sin que nada hubiera cambiado.
+        dcc.Store(id="data-key", storage_type="memory", data=data_key()),
         dcc.Store(id="theme", storage_type="memory"),
         dcc.Store(id="station", storage_type="session", data=DEFAULT_STATION),
         dcc.Store(id="map-focus", storage_type="memory", data={"station": DEFAULT_STATION, "seq": 1}),
@@ -99,10 +103,16 @@ clientside_callback(
 )
 
 
+@callback(Output("data-key", "data"), Input("refresh", "n_intervals"), State("data-key", "data"))
+def tick(_, current):
+    key = data_key()
+    return dash.no_update if key == current else key
+
+
 @callback(
     Output("tip-bank", "children"),
     Input("region-select", "value"),
-    Input("refresh", "n_intervals"),
+    Input("data-key", "data"),
 )
 def update_tip_bank(region, _):
     return build_bank(region or DEFAULT_REGION)
@@ -139,7 +149,7 @@ def sync_station_on_region(region, current_focus):
     return st, {"station": st, "seq": seq}
 
 
-@callback(Output("stamp", "children"), Input("refresh", "n_intervals"), Input("region-select", "value"))
+@callback(Output("stamp", "children"), Input("data-key", "data"), Input("region-select", "value"))
 def update_stamp(_, region):
     df = current_data(region or DEFAULT_REGION)
     if df.empty or "timestamp" not in df.columns:

@@ -1,6 +1,4 @@
 """Clima: mapa nacional o regional con overlays al expandir."""
-from datetime import datetime
-
 import dash
 import plotly.graph_objects as go
 from dash import ALL, Input, Output, State, callback, ctx, dcc, html, no_update
@@ -18,7 +16,7 @@ from src.components import (
 from src.data import (
     CLIMA_ROWS,
     DEFAULT_REGION,
-    country_data,
+    # current_country,  # PAIS-OFF
     current_data,
     default_station_for,
     latest_rows,
@@ -35,13 +33,13 @@ def _overlay_legend(region_label: str) -> html.Div:
         html.Div([
             html.Span("0 °C"), html.Span("35 °C"),
         ], className="legend-labels"),
-        html.P("Flechas: viento (largo ∝ velocidad)", className="overlay-note"),
+        # html.P("Flechas: viento (largo ∝ velocidad)", className="overlay-note"),  # VIENTO-OFF
         html.P(region_label, className="overlay-note"),
     ])
 
 
 layout = html.Div(className="view split", children=[
-    dcc.Store(id="clima-level", data="region"),
+    # dcc.Store(id="clima-level", data="region"),  # PAIS-OFF
     html.Div(className="col", children=[
         panel(
             "Mapa de comunas",
@@ -60,12 +58,13 @@ layout = html.Div(className="view split", children=[
                     ], className="map-overlay map-overlay-br"),
                 ], className="map-overlay-layer"),
             ],
-            sub="Color: temperatura. Flechas: viento",
-            help_text="Cada punto es una comuna con estación. El color interpola temperatura desde las estaciones; las flechas muestran hacia dónde va el viento. Al expandir el panel aparecen las estadísticas y la serie de las últimas horas en las esquinas.",
-            actions=[
-                html.Button("País", id="clima-level-country", className="seg", n_clicks=0, type="button"),
-                html.Button("Región", id="clima-level-region", className="seg on", n_clicks=0, type="button"),
-            ],
+            sub="Color: temperatura",
+            help_text="Cada punto es una comuna: los más grandes tienen estación (serie simulada del CSV) y los chicos se estiman por IDW desde las estaciones de la región. El color es la temperatura de cada comuna. Al expandir el panel aparecen las estadísticas y la serie de las últimas horas.",
+            # PAIS-OFF: botones de nivel
+            # actions=[
+            #     html.Button("País", id="clima-level-country", className="seg", n_clicks=0, type="button"),
+            #     html.Button("Región", id="clima-level-region", className="seg on", n_clicks=0, type="button"),
+            # ],
             cls="grow",
         ),
         panel("Comunas de la red", html.Div(id="clima-network", className="net-body"),
@@ -82,16 +81,29 @@ layout = html.Div(className="view split", children=[
 ])
 
 
-@callback(
-    Output("clima-level", "data"),
-    Output("clima-level-country", "className"),
-    Output("clima-level-region", "className"),
-    Input("clima-level-country", "n_clicks"),
-    Input("clima-level-region", "n_clicks"),
-)
-def switch_level(*_):
-    level = "country" if ctx.triggered_id == "clima-level-country" else "region"
-    return level, "seg on" if level == "country" else "seg", "seg on" if level == "region" else "seg"
+# PAIS-OFF: nivel País desactivado (era lento: 346 comunas, mapa de 1,8 MB). Para reactivarlo, descomentar
+# este callback, el Store y los botones del panel, y la rama `level` de update_clima.
+# @callback(
+#     Output("clima-level", "data"),
+#     Output("clima-level-country", "className"),
+#     Output("clima-level-region", "className"),
+#     Output("map-focus", "data", allow_duplicate=True),
+#     Input("clima-level-country", "n_clicks"),
+#     Input("clima-level-region", "n_clicks"),
+#     State("map-focus", "data"),
+#     prevent_initial_call="initial_duplicate",
+# )
+# def switch_level(n_country, n_region, current_focus):
+#     # En la carga inicial Dash también reporta un "trigger"; solo cuenta como clic si n_clicks > 0.
+#     clicked = ctx.triggered_id if (n_country or n_region) else None
+#     level = "country" if clicked == "clima-level-country" else "region"
+#     classes = ("seg on" if level == "country" else "seg", "seg on" if level == "region" else "seg")
+#     if clicked is None:  # carga inicial: nivel Región y sin tocar el foco (lo usan los enlaces ?est=)
+#         return level, *classes, no_update
+#     # Al cambiar de nivel se suelta el foco en la comuna: si no, el mapa se re-centra en ella (zoom 8.2) en cada
+#     # render y "País" nunca muestra el país. Un seq nuevo además reinicia la cámara (uirevision).
+#     seq = (current_focus or {}).get("seq", 0) + 1
+#     return level, *classes, {"station": None, "seq": seq}
 
 
 def _coord(v: float) -> str:
@@ -133,17 +145,16 @@ def _mini_series(df, station, theme):
     Output("clima-map", "figure"), Output("clima-series", "figure"), Output("clima-network", "children"),
     Output("map-legend", "children"), Output("map-overlay-stats", "children"),
     Output("map-overlay-series", "figure"),
-    Input("refresh", "n_intervals"), Input("station", "data"), Input("region-select", "value"),
-    Input("map-focus", "data"), Input("theme", "data"), Input("clima-level", "data"),
+    Input("data-key", "data"), Input("station", "data"), Input("region-select", "value"),
+    Input("map-focus", "data"), Input("theme", "data"),  # Input("clima-level", "data"),  # PAIS-OFF
     State("clima-map", "relayoutData"),
 )
-def update_clima(_, station, region, focus, theme, level, relayout):
-    if ctx.triggered_id in ("clima-level-country", "clima-level-region"):
-        relayout = None
-
-    minute_key = datetime.now().replace(second=0, microsecond=0).isoformat()
-    df = country_data(minute_key) if level == "country" else current_data(region or DEFAULT_REGION)    
-    
+def update_clima(_, station, region, focus, theme, relayout):
+    # PAIS-OFF: al cambiar de nivel se descartaba la cámara del mapa y se usaba current_country()
+    # if "clima-level.data" in ctx.triggered_prop_ids:
+    #     relayout = None
+    # df = current_country() if level == "country" else current_data(region or DEFAULT_REGION)
+    df = current_data(region or DEFAULT_REGION)
     station = station or default_station_for(region or DEFAULT_REGION)
     series = df[df["estacion"] == station]
     if series.empty:
@@ -155,7 +166,8 @@ def update_clima(_, station, region, focus, theme, level, relayout):
     rain = rain_24h(df)
     wet = int((series["precip"].iloc[-24:] > 0).sum())
 
-    scope = "nacional" if level == "country" else (region or DEFAULT_REGION)
+    # scope = "nacional" if level == "country" else (region or DEFAULT_REGION)  # PAIS-OFF
+    scope = region or DEFAULT_REGION
     head = [html.Div([
         html.H1(station, className="station-name"),
         html.P(f"{_coord(row['lat'])}, {_coord(row['lon'])}. Medición {row['timestamp']:%d-%m-%Y %H:%M}. Vista {scope}.",
@@ -164,8 +176,7 @@ def update_clima(_, station, region, focus, theme, level, relayout):
 
     notes = (f"Ventana de 24 h. Media y mediana difieren cuando hay picos; "
              f"la tendencia de 6 h no es una predicción. "
-             f"Precipitación acumulada en 24 h: {rain[station]:.1f} mm, en {wet} h con lluvia. "
-             f"Shift + cursor sobre cada columna para interpretarla.")
+             f"Precipitación acumulada en 24 h: {rain[station]:.1f} mm, en {wet} h con lluvia.")
 
     ordered = latest.sort_values("temp", ascending=False)
     records = [(r["estacion"], [r["estacion"], num(r["temp"]), num(r["humedad"], 0),
@@ -174,15 +185,15 @@ def update_clima(_, station, region, focus, theme, level, relayout):
     cols = ["temp", "humedad", "viento", "presion"]
     mean = latest[cols].mean()
     std = latest[cols].std(ddof=1)
-    foot = [["Media", num(mean["temp"]), num(mean["humedad"], 0), num(mean["viento"]),
+    foot = [["Media (todas)", num(mean["temp"]), num(mean["humedad"], 0), num(mean["viento"]),
              num(mean["presion"]), num(rain.mean())],
-            ["Desv. est.", num(std["temp"]), num(std["humedad"], 0), num(std["viento"]),
+            ["Desv. est. (todas)", num(std["temp"]), num(std["humedad"], 0), num(std["viento"]),
              num(std["presion"]), num(rain.std(ddof=1))]]
     network = station_table(["Comuna", "Temp. °C", "Hum. %", "Viento km/h", "Presión hPa", "Lluvia 24 h mm"],
                             records, station, foot, "clima")
 
-    show_labels = (level == "region")
-    fig_map = map_figure(latest, theme, station, "clima", focus, relayout, show_labels=show_labels)
+    # show_labels = (level == "region")  # PAIS-OFF
+    fig_map = map_figure(latest, theme, station, "clima", focus, relayout, show_labels=True)
 
     legend = _overlay_legend(f"Vista {scope}")
     overlay_stats = _compact_stats(series)
