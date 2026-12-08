@@ -1,0 +1,682 @@
+/* ============================================================================
+   SISTEMA EDITORIAL UNIFICADO — ANTI-UI-SLOP (MUSGO · TIERRA · ÁMBAR · CARBÓN)
+   ============================================================================ */
+:root,
+[data-theme="light"] {
+  --bg: #f6f5f0;
+  --surface: #ffffff;
+  --surface-2: #edeae1;
+  --text: #1c221a;
+  --muted: #556052;
+  --border: rgba(28, 34, 26, 0.13);
+  --border-strong: rgba(28, 34, 26, 0.24);
+  --accent: #275d43;
+  --accent-hover: #1e4934;
+  --accent-soft: rgba(39, 93, 67, 0.10);
+  --amber: #c48824;
+  --amber-soft: rgba(196, 136, 36, 0.11);
+  --danger: #bf3b3b;
+  --shadow-sm: 0 1px 2px rgba(28, 34, 26, 0.05);
+  --shadow-md: 0 6px 16px rgba(28, 34, 26, 0.08);
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-pill: 999px;
+}
+
+[data-theme="dark"] {
+  --bg: #121613;
+  --surface: #191f1b;
+  --surface-2: #222924;
+  --text: #edf1eb;
+  --muted: #9aa697;
+  --border: rgba(237, 241, 235, 0.12);
+  --border-strong: rgba(237, 241, 235, 0.24);
+  --accent: #49b380;
+  --accent-hover: #5ec794;
+  --accent-soft: rgba(73, 179, 128, 0.15);
+  --amber: #e3a73b;
+  --amber-soft: rgba(227, 167, 59, 0.15);
+  --danger: #e25c5c;
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+* {
+  accent-color: var(--accent);
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
+  margin: 0;
+  padding: 0;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* ============================================================================
+   1. BARRA SUPERIOR GLOBAL CON RESPIRO EQUILIBRADO (.navbar de src/layout.py)
+   ============================================================================ */
+.navbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 28px;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto 6px;
+  padding: 13px clamp(20px, 3.5vw, 48px);
+  box-sizing: border-box;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-left {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+}
+
+.brand {
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: 1.16rem;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+  padding: 2px 0;
+}
+
+.nav-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.nav-link {
+  padding: 6px 15px;
+  border-radius: var(--radius-pill);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nav-link:hover {
+  color: var(--text);
+  background-color: var(--accent-soft);
+}
+
+.nav-link.active {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+
+.nav-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nav-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: nowrap;
+}
+
+.nav-region-dd {
+  min-width: 215px;
+}
+
+.theme-icon-btn,
+.navbar .toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  margin-left: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-2);
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.theme-icon-btn:hover,
+.navbar .toggle:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.theme-icon-btn:focus-visible,
+.navbar .toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1140px) {
+  .navbar {
+    padding: 12px 20px;
+    gap: 12px 18px;
+  }
+
+  .nav-left {
+    width: 100%;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .nav-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .nav-region-dd {
+    flex: 1 1 200px;
+  }
+}
+
+@media (max-width: 640px) {
+  .nav-left {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .nav-links {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .nav-link {
+    flex: 1 1 auto;
+    text-align: center;
+    padding: 6px 10px;
+  }
+}
+
+/* ============================================================================
+   2. SELECTOR SEGMENTADO DE MODO Y BOTONES DE PERFIL (#perfil / .bl-seg)
+   ============================================================================ */
+.modo-control.ed-seg,
+#perfil,
+.bl-seg,
+.bl-seg[role="radiogroup"] {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 4px !important;
+  border-radius: var(--radius-pill) !important;
+  background-color: var(--surface-2) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.modo-control .ed-seg-btn,
+#perfil label,
+.bl-seg label,
+.bl-seg[role="radiogroup"] label {
+  position: relative !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--muted) !important;
+  font-family: inherit !important;
+  font-size: 0.82rem !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  padding: 7px 15px !important;
+  border-radius: var(--radius-pill) !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  user-select: none;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#perfil input[type="radio"],
+.bl-seg input[type="radio"],
+.bl-seg[role="radiogroup"] input[type="radio"] {
+  position: absolute !important;
+  opacity: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  pointer-events: none !important;
+}
+
+.modo-control .ed-seg-btn:hover:not(.is-active),
+#perfil label:not(:has(input:checked)):hover,
+.bl-seg label:not(:has(input:checked)):hover {
+  color: var(--text) !important;
+  background-color: var(--accent-soft) !important;
+}
+
+.modo-control .ed-seg-btn.is-active,
+.modo-control .ed-seg-btn[aria-pressed="true"],
+#perfil label:has(input:checked),
+.bl-seg label:has(input:checked) {
+  background-color: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18) !important;
+}
+
+.modo-control .ed-seg-btn:focus-visible,
+#perfil label:has(input:focus-visible),
+.bl-seg label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.modo-flag {
+  display: none;
+}
+
+/* ============================================================================
+   3. DROPDOWNS EN MODO CLARO Y MODO OSCURO (Dash React-Select + Dash 3 Select)
+   ============================================================================ */
+.dash-dropdown,
+.Select {
+  color: var(--text) !important;
+}
+
+.Select-control,
+.dash-dropdown .Select-control,
+.dash-dropdown > div {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: var(--radius-md) !important;
+  font-family: inherit;
+  font-size: 0.86rem;
+  min-height: 38px;
+  padding: 1px 4px;
+  box-shadow: none !important;
+}
+
+.Select-control:hover,
+.is-open > .Select-control,
+.dash-dropdown .Select-control:hover {
+  border-color: var(--accent) !important;
+}
+
+.Select-value,
+.Select-value-label,
+.Select-placeholder,
+.Select-input,
+.Select-input > input,
+.Select--single > .Select-control .Select-value,
+.has-value.Select--single > .Select-control .Select-value .Select-value-label,
+.has-value.is-pseudo-focused.Select--single > .Select-control .Select-value .Select-value-label {
+  color: var(--text) !important;
+  background-color: transparent !important;
+}
+
+.Select-arrow {
+  border-color: var(--muted) transparent transparent !important;
+}
+
+.is-open > .Select-control .Select-arrow {
+  border-color: transparent transparent var(--accent) !important;
+}
+
+.Select-menu-outer,
+.Select-menu,
+.dash-dropdown .Select-menu-outer {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: var(--shadow-md) !important;
+  margin-top: 5px;
+  z-index: 80 !important;
+}
+
+.Select-option,
+.VirtualizedSelectOption {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  font-size: 0.86rem;
+  padding: 9px 13px !important;
+}
+
+.Select-option.is-focused,
+.VirtualizedSelectFocusedOption {
+  background-color: var(--accent-soft) !important;
+  color: var(--text) !important;
+}
+
+.Select-option.is-selected {
+  background-color: var(--accent) !important;
+  color: #ffffff !important;
+  font-weight: 600;
+}
+
+/* ============================================================================
+   4. CONTENEDOR CENTRADO, ENCABEZADO EDITORIAL (.bl-top) Y BADGE DE GALE
+   ============================================================================ */
+.bl,
+.us-page {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px clamp(20px, 3.5vw, 48px) 64px;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.bl-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px 28px;
+  padding: 4px 0 20px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bl-kicker {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 0 0 4px;
+}
+
+.bl-brand {
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: clamp(1.5rem, 2.4vw, 1.95rem);
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+
+.us-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 20px;
+}
+
+.bl-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.us-gale-badge {
+  background-color: var(--surface) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text) !important;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.us-gale-badge:hover {
+  border-color: var(--accent) !important;
+  transform: translateY(-1px);
+}
+
+/* ============================================================================
+   5. GRID ASIMÉTRICO DE 2 COLUMNAS Y BOTONES DE HORIZONTE (HOY / MAÑANA)
+   ============================================================================ */
+.us-editorial-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(300px, 0.92fr);
+  gap: 26px 36px;
+  align-items: start;
+  width: 100%;
+}
+
+.us-col-main,
+.us-col-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.us-col-side {
+  position: sticky;
+  top: 76px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
+}
+
+@media (max-width: 960px) {
+  .us-editorial-grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .us-col-side {
+    position: static;
+    padding-left: 0;
+    border-left: none;
+    border-top: 1px solid var(--border);
+    padding-top: 20px;
+  }
+}
+
+.bl-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0 0 18px;
+  width: 100%;
+}
+
+.bl-day {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 165px;
+  min-width: 155px;
+  max-width: 245px;
+  min-height: 68px;
+  padding: 10px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.bl-day:hover {
+  border-color: var(--accent);
+}
+
+.bl-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bl-day[aria-pressed="true"] {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.bl-day-when { font-size: 0.94rem; font-weight: 700; color: inherit; white-space: nowrap; }
+.bl-day-cond { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.bl-day[aria-pressed="true"] .bl-day-cond { color: rgba(255, 255, 255, 0.94); }
+.bl-day-pm { font-size: 0.75rem; color: var(--muted); }
+.bl-day[aria-pressed="true"] .bl-day-pm { color: rgba(255, 255, 255, 0.82); }
+
+.bl-day.c-bueno:not([aria-pressed="true"]) { border-left: 4px solid #2e9e5b; }
+.bl-day.c-regular:not([aria-pressed="true"]) { border-left: 4px solid #c48824; }
+.bl-day.c-alerta:not([aria-pressed="true"]) { border-left: 4px solid #d97724; }
+.bl-day.c-preemergencia:not([aria-pressed="true"]) { border-left: 4px solid #bf3b3b; }
+.bl-day.c-emergencia:not([aria-pressed="true"]) { border-left: 4px solid #7b1f4b; }
+
+/* ============================================================================
+   6. TABLAS DE ESTADÍSTICOS 24 H COMPACTAS (SIN DESBORDE HORIZONTAL EN ESCRITORIO)
+   ============================================================================ */
+.compact-stats-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.compact-stats-wrap table,
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-stats-wrap th,
+.compact-stats-wrap td,
+.stats-table th,
+.stats-table td {
+  padding: 6px 5px;
+  font-size: 0.79rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compact-stats-wrap th:first-child,
+.compact-stats-wrap td:first-child,
+.stats-table th:first-child,
+.stats-table td:first-child {
+  width: 24%;
+  text-align: left;
+}
+
+.compact-stats-wrap th,
+.stats-table th {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.us-facts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.us-fact-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.us-fact-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.us-fact-val {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.us-fact-sub {
+  font-size: 0.79rem;
+  color: var(--muted);
+}
+
+.aqi-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.aqi-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.79rem;
+  color: var(--text);
+}
+
+.aqi-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  display: inline-block;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+
+.seg {
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.seg.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}

@@ -1,0 +1,573 @@
+/* ============================================================================
+   SISTEMA VISUAL UNIFICADO — TODAS LAS PÁGINAS (CLARO / OSCURO + ANTI-UI-SLOP)
+   ============================================================================ */
+:root,
+[data-theme="light"] {
+  --bg-page: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efede6;
+  --bg-mascot: #f2f7f1;
+  --border-soft: rgba(34, 41, 32, 0.11);
+  --border-strong: rgba(34, 41, 32, 0.22);
+  --text-main: #1d241b;
+  --text-muted: #566153;
+  --accent-moss: #2f6f4e;
+  --accent-moss-hover: #24573d;
+  --accent-moss-soft: rgba(47, 111, 78, 0.11);
+  --accent-gold: #c88a1e;
+  --accent-lavender: #6c5ce7;
+  --shadow-card: 0 2px 10px rgba(29, 36, 27, 0.045);
+  --shadow-hover: 0 6px 18px rgba(29, 36, 27, 0.08);
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-pill: 999px;
+}
+
+[data-theme="dark"] {
+  --bg-page: #131714;
+  --bg-surface: #1b211d;
+  --bg-subtle: #232b25;
+  --bg-mascot: #1d2a22;
+  --border-soft: rgba(235, 240, 232, 0.10);
+  --border-strong: rgba(235, 240, 232, 0.22);
+  --text-main: #edf2eb;
+  --text-muted: #9aa797;
+  --accent-moss: #4eb883;
+  --accent-moss-hover: #63cb97;
+  --accent-moss-soft: rgba(78, 184, 131, 0.14);
+  --accent-gold: #e6a938;
+  --accent-lavender: #9b8df7;
+  --shadow-card: 0 4px 14px rgba(0, 0, 0, 0.28);
+  --shadow-hover: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  margin: 0;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Contenedor principal de cualquier página */
+.bl,
+.us-page,
+.page-shell {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px 20px 56px;
+}
+
+/* Encabezado superior unificado */
+.bl-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-soft);
+  margin-bottom: 18px;
+}
+
+.bl-kicker {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-moss);
+  margin: 0 0 2px;
+}
+
+.bl-brand {
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: clamp(1.55rem, 2.6vw, 2.05rem);
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -0.015em;
+  color: var(--text-main);
+}
+
+.us-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.bl-label,
+.us-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+/* Barra de navegación entre páginas (Hoy / Clima país / Calidad del aire / Bitácora) */
+.us-nav-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.us-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 15px;
+  border-radius: var(--radius-pill);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--text-main);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.us-nav-link:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-moss);
+  background: var(--accent-moss-soft);
+}
+
+.us-nav-link.is-primary,
+.us-nav-link.is-active {
+  background: var(--accent-moss);
+  color: #ffffff;
+  border-color: var(--accent-moss);
+}
+
+.us-nav-link.is-primary:hover,
+.us-nav-link.is-active:hover {
+  background: var(--accent-moss-hover);
+  color: #ffffff;
+}
+
+/* Botón tema claro/oscuro */
+.us-theme-toggle {
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.us-theme-toggle:hover {
+  background: var(--bg-subtle);
+  transform: translateY(-1px);
+}
+
+/* Mascota reactiva ("Brisita") */
+.duo-mascot-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--bg-mascot);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  margin-bottom: 18px;
+}
+
+.duo-mascot-avatar {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.duo-mascot-svg {
+  width: 62px;
+  height: 58px;
+  display: block;
+}
+
+.duo-mascot-bubble {
+  flex: 1;
+  min-width: 0;
+}
+
+.duo-mascot-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-moss);
+  margin-bottom: 2px;
+}
+
+.duo-mascot-speech {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+/* Tarjetas, secciones y grillas */
+.bl-card,
+.us-section,
+.us-form-block {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 16px;
+}
+
+.us-section-head,
+.us-session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.us-section-title,
+.bl-card-title {
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0;
+  color: var(--text-main);
+}
+
+.us-section-meta,
+.bl-note {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* Hero principal */
+.bl-hero {
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-card);
+}
+
+.us-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.us-hero-stats > div {
+  background: rgba(255, 255, 255, 0.78);
+  color: #1d241b;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+[data-theme="dark"] .us-hero-stats > div {
+  background: rgba(19, 23, 20, 0.72);
+  color: #edf2eb;
+}
+
+.us-stat-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.us-stat-val {
+  font-size: 1.08rem;
+  font-weight: 700;
+  margin: 3px 0 2px;
+}
+
+.us-stat-sub {
+  font-size: 0.83rem;
+  opacity: 0.85;
+}
+
+/* Grilla de actividades (Trekking / Caminar / Trotar) y dos columnas */
+.us-activity-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.us-activity-col {
+  background: var(--bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  border: 1px solid var(--border-soft);
+}
+
+.us-activity-name {
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: var(--accent-moss);
+  margin-bottom: 4px;
+}
+
+.us-activity-where {
+  font-weight: 600;
+  font-size: 0.92rem;
+  margin-bottom: 4px;
+}
+
+.us-activity-why {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.us-two-col,
+.us-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+/* Formularios y botones */
+.us-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.us-input,
+.us-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-page);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.93rem;
+  margin-bottom: 10px;
+}
+
+.us-input:focus,
+.us-textarea:focus {
+  outline: 2px solid var(--accent-moss);
+  border-color: var(--accent-moss);
+}
+
+.us-textarea {
+  min-height: 74px;
+  resize: vertical;
+}
+
+.us-btn-primary,
+.us-btn-secondary,
+.us-btn-ghost,
+.us-btn-del {
+  border-radius: var(--radius-pill);
+  font-weight: 700;
+  font-size: 0.9rem;
+  padding: 9px 18px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.us-btn-primary {
+  background: var(--accent-moss);
+  color: #ffffff;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.us-btn-primary:hover {
+  background: var(--accent-moss-hover);
+  transform: translateY(-1px);
+}
+
+.us-btn-secondary {
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  border-color: var(--border-strong);
+  width: 100%;
+  margin-top: 6px;
+}
+
+.us-btn-secondary:hover {
+  border-color: var(--accent-moss);
+  background: var(--accent-moss-soft);
+}
+
+.us-btn-ghost {
+  background: transparent;
+  color: var(--text-muted);
+  border-color: var(--border-soft);
+  padding: 6px 13px;
+  font-size: 0.83rem;
+}
+
+.us-btn-del {
+  background: transparent;
+  color: #c0392b;
+  border-color: rgba(192, 57, 43, 0.3);
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+
+.us-btn-del:hover {
+  background: rgba(192, 57, 43, 0.1);
+}
+
+/* Callout de dosis inhalada y registros de bitácora */
+.us-dose-callout {
+  background: var(--bg-mascot);
+  border: 1px solid var(--border-soft);
+  border-left: 4px solid var(--accent-moss);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin: 10px 0 12px;
+}
+
+.us-dose-figure {
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: var(--accent-moss);
+}
+
+.us-dose-context {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.us-log-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.us-log-row:last-child {
+  border-bottom: none;
+}
+
+.us-log-top,
+.us-log-sub,
+.us-metric-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.us-metric-row {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 0.9rem;
+}
+
+.us-metric-row:last-child {
+  border-bottom: none;
+}
+
+.us-metric-k {
+  color: var(--text-muted);
+}
+
+.us-metric-v {
+  font-weight: 600;
+}
+
+.us-log-act {
+  display: inline-block;
+  background: var(--accent-moss-soft);
+  color: var(--accent-moss);
+  font-weight: 700;
+  font-size: 0.76rem;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  margin-right: 8px;
+}
+
+.us-log-title {
+  font-weight: 600;
+}
+
+.us-log-date,
+.us-log-dose {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.us-log-dose {
+  margin: 4px 0;
+}
+
+/* Secciones plegables (details/summary) */
+.us-disclosure {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.us-disclosure summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-main);
+  list-style: none;
+}
+
+.us-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+
+.us-disclosure summary::before {
+  content: "▸ ";
+  color: var(--accent-moss);
+  font-weight: 700;
+}
+
+.us-disclosure[open] summary::before {
+  content: "▾ ";
+}
+
+.duo-celebrate-banner {
+  background: var(--accent-moss-soft);
+  border: 1px solid var(--accent-moss);
+  color: var(--text-main);
+  font-weight: 600;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  margin-bottom: 14px;
+}
+
+/* Adaptación de Dropdowns de Dash en modo oscuro */
+[data-theme="dark"] .Select-control,
+[data-theme="dark"] .Select-menu-outer {
+  background-color: var(--bg-surface) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-main) !important;
+}
+
+[data-theme="dark"] .Select-value-label,
+[data-theme="dark"] .Select-option {
+  color: var(--text-main) !important;
+}
+
+[data-theme="dark"] .Select-option.is-focused {
+  background-color: var(--bg-subtle) !important;
+}
