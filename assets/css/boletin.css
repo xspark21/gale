@@ -1,51 +1,18 @@
 /* ============================================================================
    SISTEMA VISUAL UNIFICADO — TODAS LAS PÁGINAS (CLARO / OSCURO + ANTI-UI-SLOP)
    ============================================================================ */
-:root,
-[data-theme="light"] {
-  --bg-page: #f7f6f2;
-  --bg-surface: #ffffff;
-  --bg-subtle: #efede6;
-  --bg-mascot: #f2f7f1;
-  --border-soft: rgba(34, 41, 32, 0.11);
-  --border-strong: rgba(34, 41, 32, 0.22);
-  --text-main: #1d241b;
-  --text-muted: #566153;
-  --accent-moss: #2f6f4e;
-  --accent-moss-hover: #24573d;
-  --accent-moss-soft: rgba(47, 111, 78, 0.11);
-  --accent-gold: #c88a1e;
-  --accent-lavender: #6c5ce7;
-  --shadow-card: 0 2px 10px rgba(29, 36, 27, 0.045);
-  --shadow-hover: 0 6px 18px rgba(29, 36, 27, 0.08);
+/* Los colores vienen de base.css; aquí solo las medidas. */
+:root {
   --radius-lg: 18px;
   --radius-md: 12px;
   --radius-pill: 999px;
-}
-
-[data-theme="dark"] {
-  --bg-page: #131714;
-  --bg-surface: #1b211d;
-  --bg-subtle: #232b25;
-  --bg-mascot: #1d2a22;
-  --border-soft: rgba(235, 240, 232, 0.10);
-  --border-strong: rgba(235, 240, 232, 0.22);
-  --text-main: #edf2eb;
-  --text-muted: #9aa797;
-  --accent-moss: #4eb883;
-  --accent-moss-hover: #63cb97;
-  --accent-moss-soft: rgba(78, 184, 131, 0.14);
-  --accent-gold: #e6a938;
-  --accent-lavender: #9b8df7;
-  --shadow-card: 0 4px 14px rgba(0, 0, 0, 0.28);
-  --shadow-hover: 0 8px 22px rgba(0, 0, 0, 0.38);
 }
 
 html,
 body {
   background-color: var(--bg-page);
   color: var(--text-main);
-  font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
+  font-family: var(--sans);
   line-height: 1.5;
   margin: 0;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -82,7 +49,7 @@ body {
 }
 
 .bl-brand {
-  font-family: "Source Serif 4", Georgia, serif;
+  font-family: var(--serif);
   font-size: clamp(1.55rem, 2.6vw, 2.05rem);
   font-weight: 600;
   margin: 0;
@@ -139,14 +106,14 @@ body {
 .us-nav-link.is-primary,
 .us-nav-link.is-active {
   background: var(--accent-moss);
-  color: #ffffff;
+  color: var(--on-accent);
   border-color: var(--accent-moss);
 }
 
 .us-nav-link.is-primary:hover,
 .us-nav-link.is-active:hover {
   background: var(--accent-moss-hover);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 /* Botón tema claro/oscuro */
@@ -240,7 +207,7 @@ body {
 
 .us-section-title,
 .bl-card-title {
-  font-family: "Source Serif 4", Georgia, serif;
+  font-family: var(--serif);
   font-size: 1.15rem;
   font-weight: 600;
   margin: 0;
@@ -271,15 +238,10 @@ body {
 }
 
 .us-hero-stats > div {
-  background: rgba(255, 255, 255, 0.78);
-  color: #1d241b;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--fg);
   border-radius: var(--radius-md);
   padding: 12px 14px;
-}
-
-[data-theme="dark"] .us-hero-stats > div {
-  background: rgba(19, 23, 20, 0.72);
-  color: #edf2eb;
 }
 
 .us-stat-label {
@@ -389,7 +351,7 @@ body {
 
 .us-btn-primary {
   background: var(--accent-moss);
-  color: #ffffff;
+  color: var(--on-accent);
   width: 100%;
   margin-top: 6px;
 }
@@ -422,21 +384,20 @@ body {
 
 .us-btn-del {
   background: transparent;
-  color: #c0392b;
-  border-color: rgba(192, 57, 43, 0.3);
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 35%, transparent);
   padding: 4px 10px;
   font-size: 0.78rem;
 }
 
 .us-btn-del:hover {
-  background: rgba(192, 57, 43, 0.1);
+  background: var(--bad-soft);
 }
 
 /* Callout de dosis inhalada y registros de bitácora */
 .us-dose-callout {
   background: var(--bg-mascot);
   border: 1px solid var(--border-soft);
-  border-left: 4px solid var(--accent-moss);
   border-radius: var(--radius-md);
   padding: 12px 14px;
   margin: 10px 0 12px;
