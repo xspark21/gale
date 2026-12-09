@@ -1,0 +1,232 @@
+{
+  "verano": {
+    "nombre": "Verano despejado",
+    "descripcion": "Días cálidos con buena ventilación.",
+    "demo": true,
+    "dias": [
+      {
+        "pm10": 48,
+        "pm25": 15,
+        "cielo": "Despejado",
+        "tmin": 16,
+        "tmax": 31,
+        "viento": 4.5,
+        "dir": "SO",
+        "hum": 35,
+        "lluvia": 0,
+        "vent": "Buena",
+        "inversion": false
+      },
+      {
+        "pm10": 52,
+        "pm25": 17,
+        "cielo": "Despejado",
+        "tmin": 16,
+        "tmax": 32,
+        "viento": 4.0,
+        "dir": "SO",
+        "hum": 32,
+        "lluvia": 0,
+        "vent": "Buena",
+        "inversion": false
+      },
+      {
+        "pm10": 44,
+        "pm25": 13,
+        "cielo": "Parcialmente nublado",
+        "tmin": 15,
+        "tmax": 29,
+        "viento": 5.0,
+        "dir": "S",
+        "hum": 40,
+        "lluvia": 5,
+        "vent": "Buena",
+        "inversion": false
+      }
+    ]
+  },
+  "otono": {
+    "nombre": "Otoño con ventilación regular",
+    "descripcion": "La concentración sube y pasa a nivel Regular.",
+    "demo": true,
+    "dias": [
+      {
+        "pm10": 105,
+        "pm25": 38,
+        "cielo": "Despejado",
+        "tmin": 8,
+        "tmax": 22,
+        "viento": 2.5,
+        "dir": "SO",
+        "hum": 50,
+        "lluvia": 0,
+        "vent": "Regular",
+        "inversion": false
+      },
+      {
+        "pm10": 135,
+        "pm25": 52,
+        "cielo": "Despejado",
+        "tmin": 7,
+        "tmax": 21,
+        "viento": 1.8,
+        "dir": "O",
+        "hum": 55,
+        "lluvia": 0,
+        "vent": "Regular",
+        "inversion": true
+      },
+      {
+        "pm10": 128,
+        "pm25": 55,
+        "cielo": "Parcialmente nublado",
+        "tmin": 8,
+        "tmax": 20,
+        "viento": 2.0,
+        "dir": "SO",
+        "hum": 58,
+        "lluvia": 10,
+        "vent": "Regular",
+        "inversion": true
+      }
+    ]
+  },
+  "alerta": {
+    "nombre": "Invierno: episodio de Alerta",
+    "descripcion": "Un episodio que se instala y se mantiene dos días.",
+    "demo": true,
+    "dias": [
+      {
+        "pm10": 150,
+        "pm25": 70,
+        "cielo": "Despejado",
+        "tmin": 4,
+        "tmax": 15,
+        "viento": 1.5,
+        "dir": "NE",
+        "hum": 65,
+        "lluvia": 0,
+        "vent": "Regular",
+        "inversion": true
+      },
+      {
+        "pm10": 190,
+        "pm25": 88,
+        "cielo": "Despejado",
+        "tmin": 3,
+        "tmax": 14,
+        "viento": 1.0,
+        "dir": "NE",
+        "hum": 70,
+        "lluvia": 0,
+        "vent": "Mala",
+        "inversion": true
+      },
+      {
+        "pm10": 160,
+        "pm25": 95,
+        "cielo": "Nublado",
+        "tmin": 5,
+        "tmax": 13,
+        "viento": 1.2,
+        "dir": "O",
+        "hum": 78,
+        "lluvia": 20,
+        "vent": "Mala",
+        "inversion": true
+      }
+    ]
+  },
+  "preemergencia": {
+    "nombre": "Invierno: episodio de Preemergencia",
+    "descripcion": "Mala ventilación sostenida; el PM2,5 determina el nivel.",
+    "demo": true,
+    "dias": [
+      {
+        "pm10": 200,
+        "pm25": 85,
+        "cielo": "Despejado",
+        "tmin": 2,
+        "tmax": 14,
+        "viento": 1.0,
+        "dir": "NE",
+        "hum": 68,
+        "lluvia": 0,
+        "vent": "Mala",
+        "inversion": true
+      },
+      {
+        "pm10": 260,
+        "pm25": 125,
+        "cielo": "Despejado",
+        "tmin": 1,
+        "tmax": 13,
+        "viento": 0.8,
+        "dir": "N",
+        "hum": 72,
+        "lluvia": 0,
+        "vent": "Mala",
+        "inversion": true
+      },
+      {
+        "pm10": 170,
+        "pm25": 112,
+        "cielo": "Nublado",
+        "tmin": 4,
+        "tmax": 12,
+        "viento": 1.4,
+        "dir": "O",
+        "hum": 80,
+        "lluvia": 30,
+        "vent": "Mala",
+        "inversion": true
+      }
+    ]
+  },
+  "emergencia": {
+    "nombre": "Invierno: episodio de Emergencia",
+    "descripcion": "Caso extremo con inversión térmica muy marcada.",
+    "demo": true,
+    "dias": [
+      {
+        "pm10": 250,
+        "pm25": 120,
+        "cielo": "Despejado",
+        "tmin": 0,
+        "tmax": 13,
+        "viento": 0.7,
+        "dir": "N",
+        "hum": 74,
+        "lluvia": 0,
+        "vent": "Mala",
+        "inversion": true
+      },
+      {
+        "pm10": 345,
+        "pm25": 185,
+        "cielo": "Despejado",
+        "tmin": -1,
+        "tmax": 12,
+        "viento": 0.5,
+        "dir": "N",
+        "hum": 76,
+        "lluvia": 0,
+        "vent": "Mala",
+        "inversion": true
+      },
+      {
+        "pm10": 235,
+        "pm25": 108,
+        "cielo": "Parcialmente nublado",
+        "tmin": 2,
+        "tmax": 12,
+        "viento": 1.0,
+        "dir": "NO",
+        "hum": 79,
+        "lluvia": 10,
+        "vent": "Mala",
+        "inversion": true
+      }
+    ]
+  }
+}

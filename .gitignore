@@ -1,5 +1,13 @@
-__pycache__
-*.csv
-!data/comunas_chile.csv
+__pycache__/
+.pytest_cache/
 figs/
-data/comunas/
+
+*.csv
+!data/geo/comunas_chile.csv
+
+# shapefile original de comunas (pesado; solo lo leen scripts/comunas.py y scripts/exportar_geojson.py)
+data/geo/comunas/
+
+# estado que la app escribe al funcionar (pronóstico vigente, bitácoras con usuarios y hashes de contraseña)
+data/estado/*
+!data/estado/.gitkeep

@@ -1,0 +1,264 @@
+/* ============================================================================
+   CAPA iOS — Dash carga los .css en orden alfabético: este debe quedar al final.
+   ============================================================================ */
+:root { --radius-lg: 16px; --radius-md: 12px; }
+html, body { font-size: 16px; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+
+/* ---- Títulos ---- */
+h1, h2, h3 { letter-spacing: -.02em; }
+.bl-brand, .home-title { font-size: clamp(1.9rem, 4vw, 2.125rem); font-weight: 700; }
+.us-section-title, .bl-card-title { font-size: 1.25rem; font-weight: 700; }
+.panel-title { font-size: 1.15rem; font-weight: 700; letter-spacing: -.01em; text-transform: none; }
+.bl-kicker { color: var(--muted); }
+
+/* ---- Barra de navegación translúcida ---- */
+.navbar {
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--line); max-width: none;
+}
+.brand { font-weight: 700; }
+
+/* ---- Tarjetas: planas, redondeadas, sin bordes ---- */
+.bl-card, .us-section, .us-form-block, .us-disclosure, .bl-hero, .duo-mascot-row, .fill, .net-body, .fc {
+  border: 0; border-radius: var(--radius-lg); box-shadow: var(--shadow);
+}
+.net-body > .fill { border-radius: 0; }
+.us-activity-col, .us-fact-item, .us-dose-callout { border: 0; border-radius: var(--radius-md); background: var(--surface-2); }
+.metrics { border: 0; border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+.metric:first-child, .metric:nth-child(odd) { padding-left: var(--s4); }
+
+/* ---- Sin líneas laterales: la categoría se marca con un punto ---- */
+.bl-day, .us-dose-callout, .fc, .station-head > :first-child { border-left-width: 0 !important; }
+.station-head > :first-child { padding-left: 0; }
+.data tr.pick.selected td:first-child { box-shadow: none; }
+.c-bueno { --dot: var(--c-bueno); } .c-regular { --dot: var(--c-regular); } .c-alerta { --dot: var(--c-alerta); }
+.c-preemergencia { --dot: var(--c-preemergencia); } .c-emergencia { --dot: var(--c-emergencia); }
+.bl-day-when::before, .fc-cond::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px;
+}
+.bl-day-when::before { background: var(--dot, var(--muted)); }
+.fc-cond::before { background: var(--cond, var(--accent)); }
+.bl-day[aria-pressed="true"] .bl-day-when::before { box-shadow: 0 0 0 2px #ffffff; }
+
+/* ---- Campos ---- */
+.us-input, .us-textarea { min-height: 44px; border: 1px solid transparent; background: var(--surface-2); font-size: 16px; }
+
+/* ============================================================================
+   BOTONES: reposo (gris) → presionado (gris más intenso) → seleccionado (azul).
+   Ningún estado usa el color del fondo.
+   ============================================================================ */
+.us-nav-link, .us-theme-toggle, .us-btn-secondary, .us-btn-ghost, .us-btn-del, .seg, .expand-btn,
+.help-card-close, .bl-day, .navbar .toggle, .navbar .detail-toggle, .theme-icon-btn {
+  background-color: var(--fill); border: 1px solid transparent; color: var(--fg); cursor: pointer;
+  transition: background-color .12s ease, transform .12s ease;
+}
+.us-btn-ghost, .expand-btn { color: var(--accent); }
+.us-btn-del { color: var(--bad); }
+.bl-day { background-color: var(--surface); box-shadow: var(--shadow); border-radius: var(--radius-md); }
+.us-btn-primary, .us-btn-secondary { min-height: 50px; border-radius: var(--radius-md); font-size: 1rem; }
+.us-btn-primary { background-color: var(--accent-fill); }
+
+@media (hover: hover) {
+  .us-nav-link:hover, .us-theme-toggle:hover, .us-btn-secondary:hover, .us-btn-ghost:hover, .us-btn-del:hover,
+  .seg:hover, .expand-btn:hover, .help-card-close:hover, .bl-day:hover,
+  .navbar .toggle:hover, .navbar .detail-toggle:hover, .theme-icon-btn:hover {
+    background-color: var(--press); border-color: transparent; transform: none;
+  }
+  .us-btn-primary:hover { background-color: var(--accent-hover); transform: none; }
+}
+
+.us-nav-link:active, .us-theme-toggle:active, .us-btn-secondary:active, .us-btn-ghost:active, .us-btn-del:active,
+.seg:active, .expand-btn:active, .help-card-close:active, .bl-day:active,
+.navbar .toggle:active, .navbar .detail-toggle:active, .theme-icon-btn:active {
+  background-color: var(--press); transform: scale(.97);
+}
+.us-btn-primary:active { background-color: var(--accent-pressed); transform: scale(.98); }
+
+/* Navegación */
+.nav-links { background-color: var(--fill); border: 0; }
+.nav-link:active { background-color: var(--press); }
+
+/* Seleccionado */
+.nav-link.active, .us-nav-link.is-active, .us-nav-link.is-primary, .seg.on,
+.bl-day[aria-pressed="true"], .info-icon.pinned, .Select-option.is-selected {
+  background-color: var(--accent-fill) !important; border-color: transparent; color: var(--on-accent) !important;
+}
+.nav-link.active:active, .us-nav-link.is-active:active, .us-nav-link.is-primary:active, .seg.on:active,
+.bl-day[aria-pressed="true"]:active { background-color: var(--accent-pressed) !important; }
+
+/* Controles segmentados (usual.css usa !important) */
+.modo-control.ed-seg, #perfil, .bl-seg { background-color: var(--fill) !important; border: 0 !important; box-shadow: none; }
+.modo-control .ed-seg-btn:active, #perfil label:active, .bl-seg label:active {
+  background-color: var(--press) !important; color: var(--fg) !important;
+}
+.modo-control .ed-seg-btn.is-active, .modo-control .ed-seg-btn[aria-pressed="true"],
+#perfil label:has(input:checked), .bl-seg label:has(input:checked) {
+  background-color: var(--accent-fill) !important; border-color: transparent !important; color: var(--on-accent) !important;
+}
+.modo-control .ed-seg-btn.is-active:active, #perfil label:has(input:checked):active, .bl-seg label:has(input:checked):active {
+  background-color: var(--accent-pressed) !important;
+}
+
+/* ---- Áreas táctiles de 44 px ---- */
+@media (pointer: coarse) {
+  .us-nav-link, .us-theme-toggle, .us-btn-ghost, .us-btn-del, .seg, .expand-btn, .nav-link,
+  .navbar .detail-toggle, .modo-control .ed-seg-btn, #perfil label, .bl-seg label { min-height: 44px; min-width: 44px; }
+  .navbar .toggle, .theme-icon-btn { width: 44px; height: 44px; }
+}
+
+/* ---- Teléfono: barra de pestañas inferior ---- */
+@media (max-width: 640px) {
+  /* sin filtro: de lo contrario las pestañas fijas quedan atrapadas dentro de la barra superior */
+  .navbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface); }
+  .nav-links {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 850; width: 100%; height: auto; border-radius: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
+  }
+  .nav-link { display: flex; align-items: center; justify-content: center; min-height: 48px; height: auto; margin: 0; border: 0; }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+}
+
+/* Texto legible mientras se presiona un botón de texto azul o rojo */
+.us-btn-ghost:active, .expand-btn:active, .us-btn-del:active { color: var(--fg); }
+
+/* ---- DARK: selector de región y escenario con caja clara y nombre en negro ---- */
+[data-theme="dark"] button.dash-dropdown,
+[data-theme="dark"] #region-select button[role="combobox"],
+[data-theme="dark"] .Select .Select-control { background-color: #f2f2f7 !important; border-color: #f2f2f7 !important; }
+[data-theme="dark"] button.dash-dropdown > div { background-color: transparent !important; border: 0 !important; }
+[data-theme="dark"] button.dash-dropdown,
+[data-theme="dark"] button.dash-dropdown *,
+[data-theme="dark"] #region-select button[role="combobox"] *,
+[data-theme="dark"] .Select .Select-control .Select-value,
+[data-theme="dark"] .Select .Select-control .Select-input > input,
+[data-theme="dark"] .Select.has-value.Select--single > .Select-control .Select-value .Select-value-label,
+[data-theme="dark"] .Select.has-value.is-pseudo-focused.Select--single > .Select-control .Select-value .Select-value-label {
+  color: #000000 !important;
+}
+[data-theme="dark"] #region-select .dash-dropdown,
+[data-theme="dark"] button#region-select { background-color: #f2f2f7 !important; border-color: #f2f2f7 !important; }
+[data-theme="dark"] #region-select .dash-dropdown-value,
+[data-theme="dark"] #region-select .dash-dropdown span,
+[data-theme="dark"] #region-select .dash-dropdown svg,
+[data-theme="dark"] button#region-select span,
+[data-theme="dark"] button#region-select svg { color: #000000 !important; }
+
+/* ============================================================================
+   TIPOGRAFÍA Y ESPACIADO (escala iOS)
+   Large Title 34 · Title 1 28 · Title 2 22 · Title 3 20 · Headline 17 (semibold)
+   Body 17/16 · Subhead 15 · Footnote 13 · Caption 12
+   Regla: lo importante va en peso 600–700 y color principal; lo secundario, en peso 400 y gris.
+   ============================================================================ */
+html, body { font-size: 16px; line-height: 1.45; letter-spacing: -.011em; }
+h1, h2, h3 { text-wrap: balance; }
+p, .home-text, .notes, .us-activity-why, .us-fact-sub, .duo-mascot-speech { text-wrap: pretty; }
+
+/* ---- Títulos de pantalla y de sección ---- */
+.bl-top { gap: var(--s3) var(--s5); padding-bottom: var(--s4); margin-bottom: var(--s5); }
+.bl-kicker, .fc-kicker, .modo-label {
+  font-size: .8125rem; font-weight: 600; letter-spacing: .01em; text-transform: none; color: var(--accent); margin: 0 0 2px;
+}
+.bl-brand, .home-title, .station-name { font-size: clamp(1.75rem, 4.5vw, 2.125rem); line-height: 1.12; font-weight: 700; letter-spacing: -.026em; }
+.us-section-head, .us-session-bar, .panel-head { margin-bottom: var(--s3); align-items: baseline; }
+.us-section-title, .bl-card-title, .panel-title { font-size: 1.375rem; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
+.us-section-meta, .bl-note, .panel-sub { font-size: .8125rem; line-height: 1.35; color: var(--muted); font-weight: 400; }
+.home-text { font-size: 1.0625rem; line-height: 1.45; color: var(--muted); max-width: 52ch; }
+.us-section, .bl-card, .us-form-block { padding: var(--s5) var(--s5) var(--s4); margin-bottom: var(--s4); }
+
+/* ---- Etiquetas pequeñas: discretas, en gris, sin mayúsculas gritando ---- */
+.metric-label, .us-stat-label, .us-fact-label, .bl-label, .us-label, .overlay-title, .data thead th {
+  font-size: .75rem; font-weight: 500; letter-spacing: .01em; text-transform: none; color: var(--muted); opacity: 1;
+}
+.bl-label, .us-label { margin-bottom: var(--s1); }
+
+/* ---- Valores: lo que importa se lee primero ---- */
+.metric-value, .aqi-value, .us-stat-val, .us-fact-val, .us-metric-v, .us-dose-figure, .tip-big {
+  font-weight: 700; color: var(--fg); letter-spacing: -.02em; font-feature-settings: "tnum";
+}
+.metric-value { font-size: 2rem; line-height: 1.1; }
+.aqi-value { font-size: 3.25rem; line-height: 1; }
+.us-stat-val { font-size: 1.25rem; margin: 2px 0; }
+.us-fact-val { font-size: 1.0625rem; line-height: 1.25; }
+.us-dose-figure { font-size: 1.0625rem; color: var(--accent); }
+.unit, .aqi-unit, .tip-big-label { font-size: .8125rem; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.us-stat-sub, .us-fact-sub, .metric-foot, .us-dose-context, .us-activity-why {
+  font-size: .8125rem; line-height: 1.4; color: var(--muted); font-weight: 400;
+}
+.metric { gap: var(--s1); padding: var(--s4) var(--s4); }
+.us-facts-grid, .us-hero-stats { gap: var(--s3); }
+.us-fact-item { gap: 2px; padding: var(--s3) var(--s4); }
+
+/* ---- Estado actual: etiqueta de categoría con peso ---- */
+.aqi-label { font-size: 1.0625rem; font-weight: 600; color: var(--fg); }
+.aqi-label small { font-size: .8125rem; font-weight: 400; }
+.station-meta { font-size: .9375rem; color: var(--muted); margin-top: var(--s1); }
+.station-head { gap: var(--s4); }
+
+/* ---- Listas y filas (estilo Ajustes de iOS: nombre a la izquierda, valor a la derecha) ---- */
+.us-metric-row { padding: var(--s3) 0; font-size: 1rem; }
+.us-metric-k { color: var(--fg); font-weight: 400; }
+.us-metric-v { font-size: 1rem; font-weight: 600; }
+.us-log-row { padding: var(--s3) 0; }
+.us-log-title { font-size: 1.0625rem; font-weight: 600; }
+.us-log-date, .us-log-dose { font-size: .8125rem; color: var(--muted); }
+.us-log-act { font-size: .75rem; font-weight: 600; padding: 3px 10px; letter-spacing: 0; }
+.us-activity-col { padding: var(--s4); }
+.us-activity-name { font-size: .8125rem; font-weight: 600; color: var(--accent); margin-bottom: 2px; }
+.us-activity-where { font-size: 1.0625rem; font-weight: 600; line-height: 1.25; margin-bottom: var(--s1); }
+
+/* ---- Tarjetas de día: el día manda, el detalle acompaña ---- */
+.bl-day { gap: 2px; padding: var(--s3) var(--s4); }
+.bl-day-when { font-size: 1.0625rem; font-weight: 700; letter-spacing: -.015em; }
+.bl-day-cond { font-size: .9375rem; font-weight: 500; }
+.bl-day-pm { font-size: .8125rem; font-weight: 400; }
+
+/* ---- Mascota y avisos ---- */
+.duo-mascot-row { padding: var(--s3) var(--s4); gap: var(--s3); }
+.duo-mascot-tag { font-size: .75rem; font-weight: 600; letter-spacing: .01em; text-transform: none; }
+.duo-mascot-speech { font-size: 1rem; font-weight: 400; line-height: 1.4; }
+.duo-mascot-speech b, .duo-mascot-speech strong { font-weight: 700; }
+.duo-celebrate-banner { font-size: 1rem; font-weight: 600; }
+
+/* ---- Tablas ---- */
+.data th, .data td { padding: var(--s3) var(--s3); }
+.data tbody td { font-size: .9375rem; }
+.data tbody td:first-child { font-weight: 600; }
+.data thead th { font-size: .75rem; }
+.stats-table th, .compact-stats-wrap th { font-size: .75rem; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.stats-table td, .compact-stats-wrap td { font-size: .875rem; padding: 8px 6px; }
+.stats-table td:first-child, .compact-stats-wrap td:first-child { font-weight: 600; }
+
+/* ---- Enlaces, ayuda y notas ---- */
+.link, .help-summary { font-size: .9375rem; font-weight: 500; color: var(--accent); text-decoration: none; }
+.link:hover, .help-summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.notes { font-size: .875rem; line-height: 1.5; max-width: 62ch; }
+.notes strong, .notes b, p strong, p b, td strong { font-weight: 600; color: var(--fg); }
+.us-disclosure summary { font-size: 1rem; font-weight: 600; }
+.ctx-tooltip, .map-overlay, .panel-help-card, #tip-float { font-size: .8125rem; line-height: 1.4; }
+.tip-name { font-size: 1.0625rem; font-weight: 700; }
+.tip-sub, .tip-k, .tip-line { font-size: .75rem; }
+.tip-v { font-weight: 600; }
+
+/* ---- Botones y campos: texto de acción en semibold ---- */
+.us-btn-primary, .us-btn-secondary { font-weight: 600; letter-spacing: -.011em; }
+.us-btn-ghost, .us-btn-del, .seg, .expand-btn { font-size: .9375rem; font-weight: 500; }
+.us-nav-link, .nav-link { font-size: .9375rem; font-weight: 500; }
+.nav-link.active, .us-nav-link.is-active, .seg.on { font-weight: 600; }
+.us-input, .us-textarea { padding: 10px var(--s3); }
+
+/* ---- Ritmo vertical entre bloques ---- */
+.view { padding-top: var(--s5); }
+.col, .home { gap: var(--s5); }
+.us-col-main, .us-col-side { gap: var(--s4); }
+.us-two-col, .us-split { gap: var(--s4); }
+
+@media (max-width: 640px) {
+  .bl-brand, .home-title, .station-name { font-size: 1.75rem; }
+  .metric-value { font-size: 1.625rem; }
+  .aqi-value { font-size: 2.75rem; }
+  .us-section, .bl-card, .us-form-block { padding: var(--s4); }
+}
+
+/* El aviso de la mascota en claro era del mismo gris que el fondo */
+.duo-mascot-row { background: var(--surface); }
