@@ -127,23 +127,28 @@ layout = html.Div(
             ]),
             html.Div(id="hoy-page-mascot"),
         ], className="bl-top"),
-        html.Div(id="hoy-page-vigencia"),
+                html.Div(id="hoy-page-vigencia"),
         html.Main([
             html.Div(id="hoy-page-vista"),
-            # El mapa nace aquí, con el mismo estilo que usa Clima
+            # Envolvemos el mapa en el panel para recuperar el botón de maximizar
             html.Div(
                 id="hoy-page-mapa-container",
                 children=[
-                    dcc.Loading(
-                        dcc.Graph(
-                            id="hoy-page-mapa",
-                            config={"displayModeBar": False, "responsive": True},
-                            style={"height": "450px", "width": "100%"}
+                    panel(
+                        "Mapa de estaciones por comuna",
+                        dcc.Loading(
+                            dcc.Graph(
+                                id="hoy-page-mapa",
+                                config={"displayModeBar": False, "responsive": True},
+                                style={"height": "450px", "width": "100%"}
+                            ),
+                            type="circle",
                         ),
-                        type="circle",
+                        sub="Color: condición GEC (promedio 24 h)",
+                        cls="grow"
                     )
                 ],
-                style={"marginTop": "20px"} # Un poco de margen para separarlo del texto
+                style={"marginTop": "20px"}
             )
         ]),
     ],

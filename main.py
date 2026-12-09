@@ -69,4 +69,4 @@ def _debug(host: str) -> bool:
 
 if __name__ == "__main__":
     host = os.environ.get("TC_HOST", "127.0.0.1")
-    app.run(host=host, port=int(os.environ.get("TC_PORT", "8050")), debug=_debug(host))
+    app.run(host=host, port=int(os.environ.get("TC_PORT", "8050")), debug=False)
