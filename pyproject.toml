@@ -1,0 +1,15 @@
+[project]
+name = "tablero-clima"
+version = "0.2.3"
+description = "Tablero de mando en Dash para monitoreo climatológico y control de calidad del aire"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "dash>=2.18",
+    "plotly>=5.24",
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "requests>=2.31",
+    "scikit-learn>=1.7.2",
+    "geopandas>=1.1.4",
+]

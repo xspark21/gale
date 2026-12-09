@@ -1,0 +1,83 @@
+/* ============================================================================
+   PALETA BASE (CIELO) — única fuente de color de la app.
+   Los demás .css solo consumen estas variables; no definas colores fuera de aquí.
+   ============================================================================ */
+/* ============================================================================
+   PALETA BASE (iOS) — única fuente de color de la app.
+   --accent: texto e íconos interactivos. --accent-fill: fondo de botones con texto blanco.
+   ============================================================================ */
+:root,
+[data-theme="light"] {
+  --bg: #f2f2f7; --surface: #ffffff; --surface-2: #f2f2f7; --hover: #ececf1;
+  --fill: #e5e5ea; --press: #d1d1d6;
+  --fg: #1c1c1e; --muted: #5f5f65; --line: rgba(60,60,67,.14); --line-strong: rgba(60,60,67,.26); --rule: rgba(60,60,67,.14);
+  --accent: #0062cc; --accent-fill: #0066d6; --accent-hover: #005bbf; --accent-pressed: #004a9c;
+  --accent-soft: rgba(0,102,214,.12); --on-accent: #ffffff;
+  --good: #1b7a34; --warn: #8a5300; --bad: #c4261d; --bad-soft: rgba(196,38,29,.12);
+  --sky: #5ac8fa; --sky-soft: #e5f4fd;
+  --c-bueno: #248a3d; --c-regular: #b28600; --c-alerta: #d9690a; --c-preemergencia: #d70015; --c-emergencia: #8944ab;
+  --shadow: 0 1px 2px rgba(0,0,0,.05);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.05);
+  --shadow-md: 0 4px 16px rgba(0,0,0,.08);
+  --shadow-pop: 0 12px 32px rgba(0,0,0,.18);
+  color-scheme: light;
+}
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  --bg: #000000; --surface: #1c1c1e; --surface-2: #2c2c2e; --hover: #2c2c2e;
+  --fill: #3a3a3c; --press: #545458;
+  --fg: #f2f2f7; --muted: #aeaeb2; --line: rgba(120,120,128,.32); --line-strong: rgba(120,120,128,.55); --rule: rgba(120,120,128,.32);
+  --accent: #5aaaff; --accent-fill: #0a6cd9; --accent-hover: #0a63c7; --accent-pressed: #0855ad;
+  --accent-soft: rgba(90,170,255,.18); --on-accent: #ffffff;
+  --good: #30d158; --warn: #ffb340; --bad: #ff6961; --bad-soft: rgba(255,105,97,.18);
+  --sky: #64d2ff; --sky-soft: #0b2230;
+  --c-bueno: #30d158; --c-regular: #ffd60a; --c-alerta: #ff9f0a; --c-preemergencia: #ff453a; --c-emergencia: #bf5af2;
+  --shadow: none;
+  --shadow-sm: none;
+  --shadow-md: 0 4px 16px rgba(0,0,0,.5);
+  --shadow-pop: 0 12px 32px rgba(0,0,0,.7);
+  color-scheme: dark;
+}
+
+/* Nombres heredados de usual.css y boletin.css (y de estilos en línea que los usen).
+   Se declaran también en [data-theme] para que sigan al tema aunque no esté en <html>. */
+:root,
+[data-theme] {
+  --text: var(--fg); --text-main: var(--fg); --text-muted: var(--muted);
+  --border: var(--line); --border-soft: var(--line); --border-strong: var(--line-strong);
+  --bg-page: var(--bg); --bg-surface: var(--surface); --bg-subtle: var(--surface-2); --bg-mascot: var(--surface-2);
+  --accent-moss: var(--accent); --accent-moss-hover: var(--accent-hover); --accent-moss-soft: var(--accent-soft);
+  --amber: var(--warn); --accent-gold: var(--warn); --amber-soft: color-mix(in srgb, var(--warn) 13%, transparent);
+  --danger: var(--bad); --accent-lavender: var(--c-emergencia);
+  --shadow-card: var(--shadow-sm); --shadow-hover: var(--shadow-md);
+  --sky-grad: linear-gradient(180deg, var(--sky-soft) 0%, transparent 100%);
+}
+
+/* Medidas y tipografía (no cambian con el tema) */
+:root {
+  --radius: 14px; --radius-sm: 8px;
+  --ease: .18s ease;
+  --serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Source Sans 3", system-ui, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Source Sans 3", system-ui, sans-serif;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 40px; --s7: 64px;
+  --pad: 32px; --nav-h: 56px; --maxw: 1280px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; background: var(--bg); }
+html, body {
+  margin: 0; color: var(--fg);
+  font: 15px/1.55 var(--sans); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+}
+body { background-color: var(--bg); }
+h1, h2, h3, p, dl, dd { margin: 0; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: -.01em; }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+._dash-loading { color: var(--muted); }
+.empty { color: var(--muted); padding: var(--s5) 0; text-align: center; }
+.empty.is-error { color: var(--bad); }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

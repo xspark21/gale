@@ -1,7 +1,10 @@
 ﻿"""Página de cuenta y bitácora personal para trekking, caminatas y trotes."""
 from __future__ import annotations
 
+import calendar
+
 import dash
+import plotly.express as px
 from dash import (
     ALL,
     Input,
@@ -77,6 +80,74 @@ def _resolver_aire_contexto(escenario_clave: str | None, comuna_lugar: str | Non
     return pm25_ref, pm10_ref, cond_ref, fuente_txt
 
 
+MESES = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+         "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def _calendario(usuario: str, anio: int, mes: int):
+    datos = bitacora.datos_calendario(usuario, anio, mes)
+    hoy = hoy_local()
+    celdas = [html.Div(d, className="cal-head") for d in ["L", "M", "X", "J", "V", "S", "D"]]
+    for semana in calendar.monthcalendar(anio, mes):
+        for d in semana:
+            if d == 0:
+                celdas.append(html.Div(className="cal-dia vacio"))
+                continue
+            info = datos.get(d)
+            clase = "cal-dia"
+            if info:
+                clase += f" activo n{min(info['n'], 3)}"
+            if (anio, mes, d) == (hoy.year, hoy.month, hoy.day):
+                clase += " hoy"
+            celdas.append(html.Div(
+                d,
+                className=clase,
+                title=f"{info['n']} salida(s) · {info['km']:g} km · {info['pm25']:g} µg MP2,5" if info else "",
+            ))
+    salidas = sum(i["n"] for i in datos.values())
+    km = sum(i["km"] for i in datos.values())
+    return html.Div([
+        html.Div(className="cal-stats", children=[
+            html.Div([html.Strong(f"{bitacora.racha_actual(usuario)}"), html.Span("días de racha")]),
+            html.Div([html.Strong(f"{len(datos)}"), html.Span("días activos")]),
+            html.Div([html.Strong(f"{salidas}"), html.Span("salidas")]),
+            html.Div([html.Strong(f"{km:g}"), html.Span("km")]),
+        ]),
+        html.Div(celdas, className="cal-grid"),
+    ])
+
+
+def _mapa_lugares(usuario: str, tema: str | None):
+    puntos, sin_ubicar = bitacora.lugares_registrados(usuario)
+    nota = None
+    if sin_ubicar:
+        nota = html.P(
+            "No pude ubicar en el mapa: " + ", ".join(sin_ubicar[:5])
+            + (" …" if len(sin_ubicar) > 5 else "")
+            + ". Agrega el nombre de la comuna (ej. «Cerro Pochoco, Lo Barnechea»).",
+            className="bl-note",
+        )
+    if not puntos:
+        return html.Div([html.P("Aún no hay lugares con ubicación conocida.", className="bl-note"), nota or ""])
+
+    lats, lons = [p["lat"] for p in puntos], [p["lon"] for p in puntos]
+    span = max(max(lats) - min(lats), max(lons) - min(lons))
+    zoom = 11 if span < 0.05 else 9 if span < 0.5 else 6 if span < 5 else 4
+    estilo = "carto-darkmatter" if tema == "dark" else "carto-positron"
+    kwargs = dict(
+        lat="lat", lon="lon", size="visitas", size_max=22, hover_name="lugar",
+        hover_data={"visitas": True, "ultima": True, "actividades": True, "lat": False, "lon": False},
+        zoom=zoom, center={"lat": sum(lats) / len(lats), "lon": sum(lons) / len(lons)},
+        color_discrete_sequence=["#2e9e6b"],
+    )
+    if hasattr(px, "scatter_map"):          # Plotly >= 5.24
+        fig = px.scatter_map(puntos, map_style=estilo, **kwargs)
+    else:
+        fig = px.scatter_mapbox(puntos, mapbox_style=estilo, **kwargs)
+    fig.update_layout(margin=dict(l=0, r=0, t=0, b=0), height=380, paper_bgcolor="rgba(0,0,0,0)")
+    return html.Div([dcc.Graph(figure=fig, config={"displayModeBar": False}), nota or ""])
+
+
 layout = html.Div(
     id="bit-root",
     className="bl us-page",
@@ -84,6 +155,7 @@ layout = html.Div(
     children=[
         dcc.Store(id="bit-session", storage_type="local"),
         dcc.Store(id="bit-refresh", data=0),
+        dcc.Store(id="bit-cal-mes"),
         html.Header([
             html.Div([
                 html.P("Registro personal · Exposición y altitud", className="bl-kicker"),
@@ -168,6 +240,26 @@ layout = html.Div(
                         html.Span(id="bit-count-label", className="us-section-meta"),
                     ]),
                     html.Div(id="bit-lista-registros"),
+                ]),
+            ]),
+            html.Div(className="us-two-col", children=[
+                html.Div(className="us-section", children=[
+                    html.Div(className="us-section-head", children=[
+                        html.H2("Mi constancia", className="us-section-title"),
+                        html.Div(className="cal-nav", children=[
+                            html.Button("‹", id="bit-cal-prev", n_clicks=0, className="us-btn-ghost", **{"aria-label": "Mes anterior"}),
+                            html.Span(id="bit-cal-titulo", className="us-section-meta"),
+                            html.Button("›", id="bit-cal-next", n_clicks=0, className="us-btn-ghost", **{"aria-label": "Mes siguiente"}),
+                        ]),
+                    ]),
+                    html.Div(id="bit-calendario"),
+                ]),
+                html.Div(className="us-section", children=[
+                    html.Div(className="us-section-head", children=[
+                        html.H2("Mis lugares", className="us-section-title"),
+                        html.Span("Tamaño = número de visitas", className="us-section-meta"),
+                    ]),
+                    html.Div(id="bit-mapa"),
                 ]),
             ]),
         ]),
@@ -402,3 +494,44 @@ def _listar_salidas(session, _):
             ]),
         ]))
     return filas, f"{len(regs)} salida{'s' if len(regs) != 1 else ''}"
+
+@callback(
+    Output("bit-cal-mes", "data"),
+    Input("bit-cal-prev", "n_clicks"),
+    Input("bit-cal-next", "n_clicks"),
+    State("bit-cal-mes", "data"),
+)
+def _navegar_mes(_prev, _next, actual):
+    hoy = hoy_local()
+    anio, mes = (actual["anio"], actual["mes"]) if isinstance(actual, dict) else (hoy.year, hoy.month)
+    if ctx.triggered_id == "bit-cal-prev":
+        anio, mes = (anio - 1, 12) if mes == 1 else (anio, mes - 1)
+    elif ctx.triggered_id == "bit-cal-next":
+        anio, mes = (anio + 1, 1) if mes == 12 else (anio, mes + 1)
+    return {"anio": anio, "mes": mes}
+
+
+@callback(
+    Output("bit-calendario", "children"),
+    Output("bit-cal-titulo", "children"),
+    Input("bit-session", "data"),
+    Input("bit-refresh", "data"),
+    Input("bit-cal-mes", "data"),
+)
+def _render_calendario(session, _, cal):
+    if not isinstance(session, dict) or not session.get("usuario") or not isinstance(cal, dict):
+        raise PreventUpdate
+    anio, mes = cal["anio"], cal["mes"]
+    return _calendario(session["usuario"], anio, mes), f"{MESES[mes].capitalize()} {anio}"
+
+
+@callback(
+    Output("bit-mapa", "children"),
+    Input("bit-session", "data"),
+    Input("bit-refresh", "data"),
+    Input("theme", "data"),
+)
+def _render_mapa(session, _, tema):
+    if not isinstance(session, dict) or not session.get("usuario"):
+        raise PreventUpdate
+    return _mapa_lugares(session["usuario"], tema)
