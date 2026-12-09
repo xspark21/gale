@@ -139,20 +139,6 @@ layout = html.Div(
 )
 
 
-clientside_callback(
-    """
-    function(currentTheme) {
-        const t = (currentTheme === 'dark' || currentTheme === 'light') ? currentTheme : 'light';
-        document.documentElement.setAttribute('data-theme', t);
-        return t;
-    }
-    """,
-    Output("hoy-root", "data-theme", allow_duplicate=True),
-    Input("theme", "data"),
-    prevent_initial_call="initial_duplicate",
-)
-
-
 @callback(
     Output("hoy-page-kicker", "children"),
     Input("region-select", "value"),
