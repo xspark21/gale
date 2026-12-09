@@ -122,3 +122,102 @@ body:has(.panel.is-expanded) { overflow: hidden; }
     color: white;
     border-color: var(--accent, #2e9e5b);
 }
+
+/* ====================================================
+   NAVBAR LIMPIO (Anula estilos conflictivos)
+   ==================================================== */
+
+/* 1. El contenedor principal: alineado verticalmente */
+.navbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: 64px; 
+    padding: 0 24px;
+}
+
+/* 2. Controles de la derecha: mismo alto y separación exacta */
+.nav-right {
+    display: flex;
+    align-items: center;
+    gap: 12px; /* Separación uniforme entre todos los botones */
+    margin-left: auto;
+}
+
+/* 3. Forzar a que TODOS los controles midan 38px de alto */
+.nav-right > div, 
+.nav-right > button,
+.nav-right .Select-control {
+    height: 38px !important;
+    min-height: 38px !important;
+    display: flex;
+    align-items: center;
+    border-radius: 8px !important; /* Bordes redondeados parejos */
+}
+
+/* 4. El botón Detalle (Ahora es un cuadrado perfecto) */
+.detail-toggle {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+    font-size: 16px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border, #ccc);
+    color: var(--text, #333);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+/* Botón Detalle activo o hover */
+.detail-toggle.is-active,
+.detail-toggle:hover {
+    background: var(--accent, #2e9e5b);
+    color: #fff;
+    border-color: var(--accent, #2e9e5b);
+}
+
+/* 5. El botón de tema (La luna) que sea cuadrado igual */
+.theme-icon-btn {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+    font-size: 16px;
+    background: var(--surface, #fff);
+    border: 1px solid var(--border, #ccc);
+}
+
+/* 6. El toggle de "En lenguaje diario / Detalle técnico" */
+.modo-control {
+    display: flex;
+    border: 1px solid var(--border, #ccc);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.modo-control .ed-seg-btn {
+    height: 100%;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    border: none;
+    background: transparent;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+.modo-control .ed-seg-btn.is-active {
+    background: var(--accent, #2e9e5b);
+    color: white;
+}
+
+/* 7. El dropdown de la región */
+.nav-region-dd {
+    width: 180px;
+}
+.nav-region-dd .Select-control {
+    border: 1px solid var(--border, #ccc) !important;
+    box-shadow: none !important;
+}
+.nav-region-dd .Select-value {
+    display: flex;
+    align-items: center;
+}

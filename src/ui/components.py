@@ -590,3 +590,96 @@ def picked_station(click):
         return no_update
     return click["points"][0].get("customdata", no_update)
 
+def daily_range_figure(df: pd.DataFrame, col: str, theme: str, unit: str = "°C") -> go.Figure:
+    """Gráfico estilo noticiero: barra de rango con el mín y máx por día."""
+    if df.empty:
+        return go.Figure()
+
+    fg = "#ffffff" if theme == "dark" else "#1c221a"
+    grid_color = "rgba(255,255,255,0.1)" if theme == "dark" else "rgba(0,0,0,0.05)"
+    
+    fig = go.Figure()
+
+    # Colores de fondo según tipo (más brillantes en dark)
+    bg_colors = []
+    for t in df["tipo"]:
+        if t == "pasado": bg_colors.append("#9ca3af" if theme == "light" else "#4b5563")
+        elif t == "hoy": bg_colors.append("#2e9e5b")
+        else: bg_colors.append("#f59e0b")
+
+    # Barra del rango
+    fig.add_trace(go.Bar(
+        x=df["label"],
+        y=df["max"] - df["min"],
+        base=df["min"],
+        marker_color=bg_colors,
+        opacity=0.6,
+        width=0.4, # Barra más estilizada
+        hoverinfo="skip",
+        showlegend=False,
+    ))
+
+    # Puntos y textos
+    for tipo, c_max, c_min in [("pasado", "#f87171", "#60a5fa"), ("hoy", "#ef4444", "#3b82f6"), ("futuro", "#fb923c", "#38bdf8")]:
+        sub = df[df["tipo"] == tipo]
+        if sub.empty: continue
+        
+        fig.add_trace(go.Scatter(
+            x=sub["label"], y=sub["max"], mode="markers+text",
+            text=sub["max"].apply(lambda v: f"{v:.0f}{unit}"),
+            textposition="top center", textfont=dict(color=c_max, size=12, weight="bold"),
+            marker=dict(color=c_max, size=7), hoverinfo="skip", showlegend=False,
+        ))
+        fig.add_trace(go.Scatter(
+            x=sub["label"], y=sub["min"], mode="markers+text",
+            text=sub["min"].apply(lambda v: f"{v:.0f}{unit}"),
+            textposition="bottom center", textfont=dict(color=c_min, size=12, weight="bold"),
+            marker=dict(color=c_min, size=7), hoverinfo="skip", showlegend=False,
+        ))
+
+    # Ajustar el rango Y con un pequeño margen para que no se corten los textos
+    rango_min = df["min"].min() - (df["max"].max() - df["min"].min())*0.15
+    rango_max = df["max"].max() + (df["max"].max() - df["min"].min())*0.15
+    if rango_min == rango_max: rango_min -= 1; rango_max += 1
+
+    fig.update_layout(
+        margin=dict(l=0, r=0, t=30, b=0),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=fg, family="Source Sans 3"),
+        xaxis=dict(showgrid=False, tickfont=dict(size=12)),
+        yaxis=dict(showgrid=True, gridcolor=grid_color, zeroline=False, range=[rango_min, rango_max]),
+        barmode="overlay",
+    )
+    return fig
+
+def tarjetas_noticiero(df: pd.DataFrame) -> html.Div:
+    """Genera el clásico cuadro de pronóstico de la TV."""
+    if df.empty:
+        return html.Div()
+
+    tarjetas = []
+    for _, row in df.iterrows():
+        # Determinar ícono del clima
+        icono = "☀️"
+        cielo = str(row.get("cielo", "")).lower()
+        if "lluvia" in cielo: icono = "🌧️"
+        elif "nublado" in cielo and "parcial" not in cielo: icono = "☁️"
+        elif "parcial" in cielo: icono = "⛅"
+
+        # Color de fondo según el tipo
+        clase_tipo = f"is-{row['tipo']}"
+
+        # Si es Aire, mostramos números sin el símbolo de grado
+        es_aire = row.get("es_aire", False)
+        fmt = "{:.0f}" if es_aire else "{:.0f}°"
+
+        tarjetas.append(
+            html.Div([
+                html.Div(row["label"].upper(), className="nc-dia"),
+                html.Div(icono, className="nc-icono"),
+                html.Div(fmt.format(row["max"]), className="nc-max"),
+                html.Div(fmt.format(row["min"]), className="nc-min"),
+            ], className=f"noticiero-card {clase_tipo}")
+        )
+
+    return html.Div(tarjetas, className="noticiero-grid")

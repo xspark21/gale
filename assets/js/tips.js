@@ -8,12 +8,48 @@
   var card = document.createElement('div');
   card.id = 'tip-float';
   document.body.appendChild(card);
+// 1. La función que actualiza los tooltips
+function apply() {
+  // Lee si el botón de Dash (Python) activó el modo técnico
+  const isTecnico = document.documentElement.getAttribute('data-modo') === 'tecnico';
+  
+  // Sincroniza el estado interno para que no se pelee con Shift
+  state.persist = isTecnico;
+  
+  // Actualiza los atributos del HTML
+  document.documentElement.setAttribute('data-persist', state.persist ? 'on' : 'off');
+  document.documentElement.setAttribute('data-detail', (state.persist || state.shift) ? 'on' : 'off');
+  
+  if (card.style.display === 'block') place();
+}
 
-  function apply() {
-    root.setAttribute('data-persist', state.persist ? 'on' : 'off');
-    root.setAttribute('data-detail', (state.persist || state.shift) ? 'on' : 'off');
-    if (card.style.display === 'block') place();
+// 2. Capturamos Shift a nivel global (con true para que ningún input se lo robe)
+window.addEventListener('keydown', function(e) {
+  if (e.key === 'Shift' && !state.shift) {
+    state.shift = true;
+    apply();
   }
+}, true); // <- El 'true' es la magia aquí
+
+window.addEventListener('keyup', function(e) {
+  if (e.key === 'Shift' && state.shift) {
+    state.shift = false;
+    apply();
+  }
+}, true); // <- Aquí también
+
+// 3. Escuchamos cuando Dash cambie el modo (al presionar el botón)
+const observer = new MutationObserver(function(mutations) {
+  mutations.forEach(function(m) {
+    if (m.attributeName === 'data-modo') {
+      apply();
+    }
+  });
+});
+observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-modo'] });
+
+// 4. Ejecutamos al inicio
+apply();
 
   function place() {
     var w = card.offsetWidth, h = card.offsetHeight, m = 8;
@@ -44,20 +80,19 @@
 
   function hide() { card.style.display = 'none'; state.src = null; state.mode = null; }
 
-  /* ---- Shift y botón ---- */
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Shift' && !state.shift) { state.shift = true; apply(); }
-  });
-  document.addEventListener('keyup', function (e) {
-    if (e.key === 'Shift') { state.shift = false; apply(); }
-  });
-  window.addEventListener('blur', function () { state.shift = false; apply(); });
-  document.addEventListener('click', function (e) {
-    if (!e.target.closest || !e.target.closest('.detail-toggle')) return;
-    state.persist = !state.persist;
-    try { localStorage.setItem('tc-detail', state.persist ? '1' : '0'); } catch (err) {}
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Shift' && !state.shift) {
+    state.shift = true;
     apply();
-  });
+  }
+});
+
+document.addEventListener('keyup', function(e) {
+  if (e.key === 'Shift') {
+    state.shift = false;
+    apply();
+  }
+});
 
   /* ---- Hover sobre elementos del DOM ---- */
   document.addEventListener('mouseover', function (e) {
@@ -107,3 +142,13 @@
   }).observe(document.body, { childList: true, subtree: true });
   bindPlotly();
 })();
+
+// Escucha cuando Dash cambia data-modo en el HTML y actualiza los tooltips
+const observer = new MutationObserver(function(mutations) {
+  mutations.forEach(function(mutation) {
+    if (mutation.attributeName === 'data-modo') {
+      apply();
+    }
+  });
+});
+observer.observe(document.documentElement, { attributes: true });

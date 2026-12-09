@@ -3,7 +3,6 @@ import logging
 
 import dash
 import pandas as pd
-import plotly.graph_objects as go
 from dash import Input, Output, callback, dcc, html
 
 from src.boletin.gec import (
@@ -13,6 +12,7 @@ from src.boletin.gec import (
     condiciones_24h,
     pronostico_hoy,
 )
+from src.boletin.prototipo import hoy_local
 from src.datos.series import (
     DEFAULT_REGION,
     ENT,
@@ -26,8 +26,6 @@ from src.datos.series import (
 from src.dominio import interpretacion as interp
 from src.dominio.aqi import POLLUTANTS
 from src.ui.components import (
-    fill,
-    line_figure,
     metric,
     num,
     pairs,
@@ -45,7 +43,7 @@ dash.register_page(__name__, path="/", name="Inicio", title="Red de monitoreo ·
 
 
 def greeting() -> str:
-    h = ahora_local().hour  # hora de Santiago, no la del servidor
+    h = ahora_local().hour
     return "Buenos días" if 5 <= h < 12 else "Buenas tardes" if 12 <= h < 20 else "Buenas noches"
 
 
@@ -63,11 +61,11 @@ layout = html.Div(className="view home", children=[
     html.Div(id="home-forecast"),
     html.Div(id="home-metrics", className="metrics"),
     html.Div(className="modules", children=[
-        panel("Clima", [fill("home-clima-fig"), html.Div(id="home-clima-pairs")],
-              sub="Promedio de la red, últimas 48 h",
+        panel("Clima", [html.Div(id="home-clima-fig"), html.Div(id="home-clima-pairs")],
+              sub="Pronóstico extendido",
               actions=dcc.Link("Abrir el mapa del clima", href="/clima", className="link"), cls="grow"),
-        panel("Aire", [fill("home-aire-fig"), html.Div(id="home-aire-pairs")],
-              sub="Promedio de la red, últimas 48 h",
+        panel("Aire", [html.Div(id="home-aire-fig"), html.Div(id="home-aire-pairs")],
+              sub="Pronóstico extendido",
               actions=dcc.Link("Abrir el control del aire", href="/aire", className="link"), cls="grow"),
     ]),
     panel("Alertas activas", html.Div(id="home-alerts"),
@@ -80,19 +78,12 @@ def _msg(text, error=False):
     return html.P(text, className="empty is-error" if error else "empty")
 
 
-def _empty_fig(text):
-    fig = go.Figure()
-    fig.update_layout(
-        xaxis={"visible": False}, yaxis={"visible": False},
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        margin={"l": 0, "r": 0, "t": 0, "b": 0},
-        annotations=[{"text": text, "showarrow": False, "font": {"size": 14}}],
-    )
-    return fig
+def _no_data(text, error=False):
+    vacio = html.Div()
+    return "Red de monitoreo", "", "", [], vacio, "", vacio, "", _msg(text, error)
 
 
 def _forecast(fc, usual=False):
-    """Franja con la condición prevista para hoy en la Región Metropolitana; enlaza con «Hoy». Vacía si no hay pronóstico."""
     if not fc:
         return ""
     demo = " · demostración" if fc["demo"] else ""
@@ -112,13 +103,6 @@ def _forecast(fc, usual=False):
     ], href="/hoy", className=f"fc c-{fc['cond'].lower()}")
 
 
-def _no_data(text, error=False):
-    fig = _empty_fig(text)
-    return "Red de monitoreo", "", "", [], fig, "", fig, "", _msg(text, error)
-
-
-# El pronóstico sale de estado.json (puede cambiar en cualquier momento), así que se refresca con el reloj de 60 s,
-# aparte del resto de la página, que solo se recalcula cuando cambia la clave horaria de los datos.
 @callback(
     Output("home-forecast", "children"),
     Input("refresh", "n_intervals"), Input("modo", "data"),
@@ -129,8 +113,10 @@ def update_forecast(_, modo):
 
 @callback(
     Output("home-title", "children"), Output("home-desc", "children"), Output("home-status", "children"),
-    Output("home-metrics", "children"), Output("home-clima-fig", "figure"), Output("home-clima-pairs", "children"),
-    Output("home-aire-fig", "figure"), Output("home-aire-pairs", "children"), Output("home-alerts", "children"),
+    Output("home-metrics", "children"), 
+    Output("home-clima-fig", "children"), Output("home-clima-pairs", "children"),
+    Output("home-aire-fig", "children"), Output("home-aire-pairs", "children"),
+    Output("home-alerts", "children"),
     Input("data-key", "data"), Input("region-select", "value"), Input("theme", "data"), Input("modo", "data"),
 )
 def update_home(_, region, theme, modo):
@@ -142,6 +128,61 @@ def update_home(_, region, theme, modo):
         log.exception("update_home falló (region=%s)", region)
         return _no_data("Error al calcular los datos. Revisa la consola del servidor.", True)
 
+
+def _armar_tarjetas(net: pd.DataFrame, estado, es_clima: bool, usual: bool) -> html.Div:
+    dias_es = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+    hoy = hoy_local()
+    tarjetas = []
+
+    def _get_emoji(cielo):
+        c = str(cielo).lower()
+        if "lluvia" in c: return "🌧️"
+        if "nublado" in c and "parcial" not in c: return "☁️"
+        if "parcial" in c: return "⛅"
+        return "☀️"
+
+    def _crear_tarjeta_clima(label, t_max, t_min, cielo):
+        return html.Div([
+            html.Div(label, className="fc-day"),
+            html.Div(_get_emoji(cielo), className="fc-icon"),
+            html.Div(f"{t_max:.0f}°", className="fc-max"),
+            html.Div(f"{t_min:.0f}°", className="fc-min"),
+        ], className="forecast-card")
+
+    def _crear_tarjeta_aire(label, cond, pm25, usual_mode):
+        cond_txt = interp.NOMBRES[cond] if usual_mode else cond
+        return html.Div([
+            html.Div(label, className="fc-day"),
+            html.Div(cond_txt, className="fc-cond-badge"),
+            html.Div(f"{pm25:.0f} µg/m³", className="fc-pm25"),
+        ], className=f"forecast-card c-{cond.lower()}")
+
+    # 1. HISTÓRICO
+    if net is not None and not net.empty:
+        df_hist = net.copy()
+        df_hist["fecha"] = df_hist["timestamp"].dt.date
+        for fecha, group in df_hist.groupby("fecha"):
+            label = f"{dias_es[fecha.weekday()]} {fecha.day:02d}"
+            if es_clima:
+                tarjetas.append(_crear_tarjeta_clima(label, group["temp"].max(), group["temp"].min(), "Despejado"))
+            else:
+                pm25 = group["pm25"].mean()
+                cond = clasificar(group["pm10"].mean(), pm25)[1]
+                tarjetas.append(_crear_tarjeta_aire(label, cond, pm25, usual))
+
+    # 2. PRONÓSTICO
+    if estado:
+        for fecha, _, pron in estado.dias:
+            if fecha <= hoy: continue
+            label = f"{dias_es[fecha.weekday()]} {fecha.day:02d}"
+            if es_clima:
+                tarjetas.append(_crear_tarjeta_clima(label, pron.meteo.t_max, pron.meteo.t_min, pron.meteo.cielo))
+            else:
+                pm25 = pron.pm25
+                cond = clasificar(pron.pm10, pm25)[1]
+                tarjetas.append(_crear_tarjeta_aire(label, cond, pm25, usual))
+
+    return html.Div(tarjetas, className="forecast-grid")
 
 def _build_home(region, theme, modo="tecnico"):
     usual = modo == "usual"
@@ -158,7 +199,7 @@ def _build_home(region, theme, modo="tecnico"):
         log.warning("Datos insuficientes: latest=%d, net=%d, gec=%d", len(latest), len(net), len(gec))
         return _no_data("Sin registros suficientes en las últimas 48 h.")
 
-    now = latest[["temp", "humedad", "pm25", "aqi"]].mean()   # última medición de cada estación, igual que mapas y tablas
+    now = latest[["temp", "humedad", "pm25", "aqi"]].mean()
     prev24 = net.iloc[-25] if len(net) >= 25 else net.iloc[0]
     rain = rain_24h(df)
     hottest, coldest = latest.loc[latest["temp"].idxmax()], latest.loc[latest["temp"].idxmin()]
@@ -253,7 +294,19 @@ def _build_home(region, theme, modo="tecnico"):
                        for _, r in alerts.head(4).iterrows()]
             alert_view = station_table([ENT, "Condición", "MP2,5 24 h", "MP10 24 h", "ICA"], records, None,
                                        page="aire", tip_mode=True, link_page="aire")
+                                       
+    # Obtener el pronóstico
+    try:
+        from src.boletin.prototipo import obtener_estado
+        estado = obtener_estado()
+    except Exception as e:  # noqa: BLE001
+        log.warning("No se pudo obtener el pronóstico: %s", e)
+        estado = None
+
+    # Armar las tarjetas usando la función que respeta el estilo base
+    clima_tarjetas = _armar_tarjetas(net, estado, es_clima=True, usual=usual)
+    aire_tarjetas = _armar_tarjetas(net, estado, es_clima=False, usual=usual)
 
     return (greeting(), desc, status, metrics,
-            line_figure(net["timestamp"], net["temp"], theme, unit="°C"), clima_pairs,
-            line_figure(net["timestamp"], net["pm25"], theme, guide=guide, unit="µg/m³"), aire_pairs, alert_view)
+            clima_tarjetas, clima_pairs,
+            aire_tarjetas, aire_pairs, alert_view)

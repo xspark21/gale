@@ -90,7 +90,7 @@ def navbar() -> html.Header:
                 persistence_type="session",
                 className="nav-region-dd",
             ),
-            html.Button("Detalle", id="detail-toggle", className="detail-toggle", n_clicks=0, type="button",
+            html.Button("!", id="detail-toggle", className="detail-toggle", n_clicks=0, type="button",
                         title="Mostrar u ocultar el detalle técnico"),
             html.Button(
                 "☾",
@@ -108,8 +108,6 @@ def navbar() -> html.Header:
 def create_layout() -> html.Div:
     return html.Div(id="app-shell", className="app", children=[
         dcc.Interval(id="refresh", interval=60_000, n_intervals=0),
-        # Los datos se anclan a la hora en punto: los callbacks escuchan esta clave (cambia 1 vez por hora)
-        # y no el reloj de 60 s, que recalculaba y reenviaba todo cada minuto sin que nada hubiera cambiado.
         dcc.Store(id="data-key", storage_type="memory", data=data_key()),
         dcc.Store(id="theme", storage_type="memory"),
         dcc.Store(id="meta-stamp", storage_type="memory", data=""),
@@ -198,10 +196,9 @@ def update_meta_stamp(_, region):
     Input("_pages_location", "pathname"),
 )
 def highlight_active_link(pathname):
-    actual = "/hoy" if (pathname in (None, "", "/")) else pathname
+    actual = pathname or "/"
     paths = [o["id"]["path"] for o in ctx.outputs_list]
     return ["nav-link active" if p == actual else "nav-link" for p in paths]
-
 
 clientside_callback(
     """

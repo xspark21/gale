@@ -2,11 +2,11 @@
 
 ```bash
 git clone https://github.com/xspark21/tarea-4.git
-uv run python -m scripts.simulacion
+uv run python -m scripts.ingesta
 uv run main.py
 ```
 
-# main 0.3.0
+# main 0.4.2
 
 ## integrado desde branch_jp
 

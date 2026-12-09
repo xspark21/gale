@@ -266,3 +266,171 @@ table.data { width: 100%; border-collapse: collapse; }
 .overlay-table tbody tr:last-child td { border-bottom: 0; }
 .overlay-table .ov-label { color: var(--muted); text-align: left; }
 .overlay-table .ov-num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* --- PRONÓSTICO ESTILO NOTICIERO --- */
+.noticiero-grid {
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    margin-top: 10px;
+    padding-bottom: 10px;
+    overflow-x: auto; /* Scroll si hay muchos días */
+}
+
+.noticiero-card {
+    flex: 1;
+    min-width: 70px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    text-align: center;
+    font-family: "Source Sans 3", sans-serif;
+}
+
+/* Colores de los días */
+.noticiero-card.is-pasado { opacity: 0.7; filter: grayscale(0.5); }
+.noticiero-card.is-hoy   { border: 2px solid var(--accent, #2e9e5b); }
+
+/* Encabezado del día */
+.nc-dia {
+    background-color: #1e3a8a; /* Azul oscuro noticiero */
+    color: white;
+    font-weight: 700;
+    font-size: 14px;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+/* Ícono central */
+.nc-icono {
+    background-color: #2563eb; /* Azul medio */
+    font-size: 28px;
+    padding: 10px 0;
+    line-height: 1;
+}
+
+/* Temperatura Máxima (Rojo) */
+.nc-max {
+    background-color: #7f1d1d;
+    color: #fca5a5;
+    font-size: 22px;
+    font-weight: 800;
+    padding: 8px 0;
+}
+
+/* Temperatura Mínima (Azul) */
+.nc-min {
+    background-color: #0c4a6e;
+    color: #bae6fd;
+    font-size: 22px;
+    font-weight: 800;
+    padding: 8px 0;
+}
+
+/* --- PRONÓSTICO EXTENDIDO (Tarjetas) --- */
+.forecast-grid {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding-bottom: 8px;
+    margin-top: 10px;
+    scrollbar-width: thin;
+}
+
+.forecast-card {
+    flex: 1;
+    min-width: 90px;
+    border-radius: 12px;
+    padding: 12px 8px;
+    text-align: center;
+    background-color: var(--surface, #fff);
+    border: 1px solid var(--border, #e0e0e0);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.forecast-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    border-color: var(--accent, #2e9e5b);
+}
+
+/* Clima */
+.fc-day {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted, #666);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.fc-icon {
+    font-size: 28px;
+    line-height: 1;
+    margin: 4px 0;
+}
+
+.fc-max {
+    font-size: 20px;
+    font-weight: 800;
+    color: #d64545; /* Rojo para máximas */
+}
+
+.fc-min {
+    font-size: 16px;
+    font-weight: 600;
+    color: #1f6feb; /* Azul para mínimas */
+}
+
+/* Aire (Colores GEC) */
+.fc-cond-badge {
+    font-size: 13px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.fc-pm25 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text, #333);
+}
+
+/* Colores de fondo del badge según la condición GEC */
+.c-bueno .fc-cond-badge { background: rgba(46, 158, 91, 0.15); color: #2e9e5b; }
+.c-regular .fc-cond-badge { background: rgba(242, 194, 48, 0.2); color: #b08d00; }
+.c-alerta .fc-cond-badge { background: rgba(242, 140, 40, 0.2); color: #d96f0d; }
+.c-preemergencia .fc-cond-badge { background: rgba(214, 69, 69, 0.2); color: #d64545; }
+.c-emergencia .fc-cond-badge { background: rgba(123, 31, 75, 0.2); color: #7b1f4b; }
+
+/* --- RESTAURAR PADDING DE LAS MÉTRICAS (KPIs) --- */
+.metrics {
+    display: flex;
+    border: 1px solid var(--border, #e0e0e0);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--surface, #fff);
+    margin-bottom: 24px;
+}
+
+.metrics > div {
+    flex: 1;
+    padding: 20px 24px;
+    border-right: 1px solid var(--border, #e0e0e0);
+}
+
+.metrics > div:last-child {
+    border-right: none;
+}
+
+/* Si el componente metric usa clases específicas, forzamos el padding */
+.metric, .metric-card {
+    padding: 20px 24px !important;
+}

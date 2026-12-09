@@ -4,7 +4,8 @@ from __future__ import annotations
 import math
 
 import dash
-from dash import Input, Output, callback, clientside_callback, dcc, html
+import plotly.graph_objects as go
+from dash import Input, Output, callback, dcc, html
 
 from src.boletin.gec import condiciones_24h
 from src.boletin.prototipo import clasificar, construir_vista, hoy_local, parse_estado
@@ -26,9 +27,6 @@ dash.register_page(
 )
 
 
-# ---------------------------------------------------------------------------
-# Puente current_data(region) → contrato "estado" de prototipo
-# ---------------------------------------------------------------------------
 def _cielo_estimado(humedad: float, lluvia_mm: float) -> str:
     if lluvia_mm >= 1.0:
         return "Lluvia"
@@ -38,6 +36,7 @@ def _cielo_estimado(humedad: float, lluvia_mm: float) -> str:
         return "Parcialmente nublado"
     return "Despejado"
 
+
 def _comunas_limpias(region: str) -> list[str]:
     df = current_data(region)
     if df is None or df.empty:
@@ -46,6 +45,7 @@ def _comunas_limpias(region: str) -> list[str]:
     if latest.empty:
         return []
     return latest.nsmallest(3, "pm25")["estacion"].tolist()
+
 
 def _ventilacion_por_viento(v_ms: float) -> str:
     if v_ms >= 3.5:
@@ -64,7 +64,6 @@ def _safe_float(v, default: float = 0.0) -> float:
 
 
 def estado_desde_region(region: str, station: str | None = None) -> dict:
-    """Convierte current_data(region) en el dict que consume construir_vista."""
     df = current_data(region)
     if df is None or df.empty:
         raise ValueError(f"Sin datos para {region}.")
@@ -116,9 +115,6 @@ def estado_desde_region(region: str, station: str | None = None) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Layout
-# ---------------------------------------------------------------------------
 layout = html.Div(
     id="hoy-root",
     className="bl us-page",
@@ -134,6 +130,21 @@ layout = html.Div(
         html.Div(id="hoy-page-vigencia"),
         html.Main([
             html.Div(id="hoy-page-vista"),
+            # El mapa nace aquí, con el mismo estilo que usa Clima
+            html.Div(
+                id="hoy-page-mapa-container",
+                children=[
+                    dcc.Loading(
+                        dcc.Graph(
+                            id="hoy-page-mapa",
+                            config={"displayModeBar": False, "responsive": True},
+                            style={"height": "450px", "width": "100%"}
+                        ),
+                        type="circle",
+                    )
+                ],
+                style={"marginTop": "20px"} # Un poco de margen para separarlo del texto
+            )
         ]),
     ],
 )
@@ -154,6 +165,7 @@ def _kicker(region, stamp):
     Output("hoy-page-vigencia", "children"),
     Output("hoy-page-vista", "children"),
     Output("hoy-page-mascot", "children"),
+    Output("hoy-page-mapa", "figure"),    # <-- Ahora actualiza la figura del mapa
     Input("data-key", "data"),
     Input("region-select", "value"),
     Input("station", "data"),
@@ -161,222 +173,172 @@ def _kicker(region, stamp):
     Input("theme", "data"),
 )
 def update_hoy(_, region, station, modo, theme):
-    import dash
-    from dash import dcc
-    
-    region = region or DEFAULT_REGION
     try:
+        region = region or DEFAULT_REGION
         estado = estado_desde_region(region, station)
-    except ValueError as e:
-        return (
-            "", 
-            html.Div(str(e), className="bl-loading"),
-            comp_mascota_reactiva("Regular", frase_personalizada=f"Sin datos para {region}."),
-        )
-
-    # Generar el mapa y envolverlo en panel
-    df = current_data(region)
-    if df is not None and not df.empty:
-        gec = condiciones_24h(df)
-        latest = latest_rows(df)
-        est_sel = station or default_station_for(region)
-        fig = choropleth_figure(
-            latest, theme or "light",
-            est_sel, {"station": est_sel},
-            region, gec,
-        )
-        mapa = panel(
-            "Mapa de estaciones por comuna",
-            html.Div(
-                dcc.Graph(figure=fig, config={"displayModeBar": False}, style={"height": "450px"}),
-                className="bl-embed",
-            ),
-            sub="Color: condición GEC (promedio 24 h)",
-            cls="grow",
-        )
-    else:
-        mapa = None
-
-    modo_activo = modo if modo in ("usual", "tecnico") else "usual"
-    vig, _dias, cuerpo = construir_vista(
-        estado, 0, "general",
-        modo=modo_activo,
-        incluir_mapa=False,
-        comunas_limpias=_comunas_limpias(region),
-        mapa_personalizado=mapa,    # El mapa se inyecta aquí dentro
-    )
-
-    try:
-        est = parse_estado(estado, hoy_local())
-        _, _, pron = est.dias[0]
-        cond = clasificar(pron.pm10, pron.pm25).condicion
-        mascot = comp_mascota_reactiva(
-            condicion=cond,
-            prob_lluvia=pron.meteo.pron_lluvia if hasattr(pron.meteo, "pron_lluvia") else pron.meteo.prob_lluvia,
-            humedad=pron.meteo.humedad,
-            viento_ms=pron.meteo.viento_ms,
-        )
-    except Exception:
-        mascot = comp_mascota_reactiva("Bueno")
-
-    # Retornamos SOLO los 3 elementos que pide el Output (el mapa ya va dentro de 'cuerpo')
-    return vig, cuerpo, mascot
-    import dash
-    from dash import dcc
-    
-    region = region or DEFAULT_REGION
-    try:
-        estado = estado_desde_region(region, station)
-    except ValueError as e:
-        return (
-            "", html.Div(str(e), className="bl-loading"),
-            comp_mascota_reactiva("Regular", frase_personalizada=f"Sin datos para {region}."),
-        )
-
-    modo_activo = modo if modo in ("usual", "tecnico") else "usual"
-    vig, _dias, cuerpo = construir_vista(
-        estado, 0, "general",
-        modo=modo_activo,
-        incluir_mapa=False,
-        comunas_limpias=_comunas_limpias(region),
-    )
-
-    # Generar mapa real y envolverlo en panel
-    df = current_data(region)
-    if df is not None and not df.empty:
-        gec = condiciones_24h(df)
-        latest = latest_rows(df)
-        est_sel = station or default_station_for(region)
-        fig = choropleth_figure(
-            latest, theme or "light",
-            est_sel, {"station": est_sel},
-            region, gec,
-        )
-        mapa = panel(
-            "Mapa de estaciones por comuna",
-            html.Div(
-                dcc.Graph(figure=fig, config={"displayModeBar": False}, style={"height": "450px"}),
-                className="bl-embed",
-            ),
-            sub="Color: condición GEC (promedio 24 h)",
-            cls="grow",
-        )
-    else:
-        mapa = None
-
-    modo_activo = modo if modo in ("usual", "tecnico") else "usual"
-    vig, _dias, cuerpo = construir_vista(
-        estado, 0, "general",
-        modo=modo_activo,
-        incluir_mapa=False,
-        comunas_limpias=_comunas_limpias(region),
-        mapa_personalizado=mapa,       # ← Se lo pasamos aquí
-    )
-    
-    region = region or DEFAULT_REGION
-    try:
-        estado = estado_desde_region(region, station)
-    except ValueError as e:
-        return (
-            "", html.Div(str(e), className="bl-loading"),
-            comp_mascota_reactiva("Regular", frase_personalizada=f"Sin datos para {region}."),
-            "",
-        )
-
-    modo_activo = modo if modo in ("usual", "tecnico") else "usual"
-    vig, _dias, cuerpo = construir_vista(
-        estado, 0, "general",
-        modo=modo_activo,
-        incluir_mapa=False,
-        comunas_limpias=_comunas_limpias(region),
-    )
-
-    # Mapa real envuelto en dcc.Graph
-    df = current_data(region)
-    if df is None or df.empty:
-        mapa = ""
-    else:
-        gec = condiciones_24h(df)
-        latest = latest_rows(df)
-        est_sel = station or default_station_for(region)
         
-        fig = choropleth_figure(
-            latest, theme or "light",
-            est_sel, {"station": est_sel},
-            region, gec,
-        )
-        mapa = dcc.Graph(figure=fig, config={"displayModeBar": False}, style={"height": "500px"})
-
-    try:
-        est = parse_estado(estado, hoy_local())
-        _, _, pron = est.dias[0]
-        cond = clasificar(pron.pm10, pron.pm25).condicion
-        mascot = comp_mascota_reactiva(
-            condicion=cond,
-            prob_lluvia=pron.meteo.prob_lluvia,
-            humedad=pron.meteo.humedad,
-            viento_ms=pron.meteo.viento_ms,
-        )
-    except Exception:
-        mascot = comp_mascota_reactiva("Bueno")
-
-    return vig, cuerpo, mascot, mapa
-    region = region or DEFAULT_REGION
-    try:
-        estado = estado_desde_region(region, station)
-    except ValueError as e:
-        return (
-            "",
-            html.Div(str(e), className="bl-loading"),
-            comp_mascota_reactiva(
-                condicion="Regular",
-                frase_personalizada=f"Sin datos para {region}.",
-            ),
-            "",
-        )
-
-    modo_activo = modo if modo in ("usual", "tecnico") else "usual"
-    vig, _dias, cuerpo = construir_vista(
-        estado, 0, "general", modo=modo_activo, incluir_mapa=False,comunas_limpias=_comunas_limpias(region), 
-    )
-
-    # Mapa real de la región (mismo que /aire)
-    mapa = ""
-    try:
+        # 1. Generar solo la figura de Plotly
+        fig = go.Figure() # Gráfico vacío por si falla
         df = current_data(region)
         if df is not None and not df.empty:
             gec = condiciones_24h(df)
             latest = latest_rows(df)
-            mapa = html.Div(
-                html.Details(
-                    [
-                        html.Summary("Mapa de estaciones por comuna"),
-                        html.Div(
-                            choropleth_figure(
-                                latest, theme or "light",
-                                station=None, focus=None,
-                                region=region, gec=gec,
-                            ),
-                            className="bl-embed",
-                        ),
-                    ],
-                    className="us-disclosure",
-                ),
+            est_sel = station or default_station_for(region)
+            fig = choropleth_figure(
+                latest, theme or "light",
+                est_sel, {"station": est_sel},
+                region, gec,
             )
-    except Exception:
-        mapa = ""
+            # Forzar autosize para que llene el contenedor
+            fig.update_layout(autosize=True, margin={"r":0,"t":0,"l":0,"b":0})
 
-    try:
-        est = parse_estado(estado, hoy_local())
-        _, _, pron = est.dias[0]
-        cond = clasificar(pron.pm10, pron.pm25).condicion
-        mascot = comp_mascota_reactiva(
-            condicion=cond,
-            prob_lluvia=pron.meteo.prob_lluvia,
-            humedad=pron.meteo.humedad,
-            viento_ms=pron.meteo.viento_ms,
+        # 2. Construir la vista de texto (sin inyectarle el mapa)
+        modo_activo = modo if modo in ("usual", "tecnico") else "usual"
+        vig, _dias, cuerpo = construir_vista(
+            estado, 0, "general",
+            modo=modo_activo,
+            incluir_mapa=False,
+            comunas_limpias=_comunas_limpias(region),
+            mapa_personalizado=None, # <-- Ya no inyectamos el mapa aquí
         )
-    except Exception:
-        mascot = comp_mascota_reactiva("Bueno")
 
-    return vig, cuerpo, mascot, mapa
+        # 3. Mascota
+        try:
+            est = parse_estado(estado, hoy_local())
+            _, _, pron = est.dias[0]
+            cond = clasificar(pron.pm10, pron.pm25).condicion
+            mascot = comp_mascota_reactiva(
+                condicion=cond,
+                prob_lluvia=pron.meteo.prob_lluvia,
+                humedad=pron.meteo.humedad,
+                viento_ms=pron.meteo.viento_ms,
+            )
+        except Exception:
+            mascot = comp_mascota_reactiva("Bueno")
+
+        # Devolvemos los 4 outputs (texto, vista, mascota y figura del mapa)
+        return vig, cuerpo, mascot, fig
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return (
+            "", 
+            html.Div(f"Error interno: {e}", className="bl-error"), 
+            comp_mascota_reactiva("Regular"),
+            go.Figure()
+        )
+    try:
+        region = region or DEFAULT_REGION
+        estado = estado_desde_region(region, station)
+        
+        # 1. Generar solo la figura de Plotly
+        fig = go.Figure() # Gráfico vacío por si falla
+        df = current_data(region)
+        if df is not None and not df.empty:
+            gec = condiciones_24h(df)
+            latest = latest_rows(df)
+            est_sel = station or default_station_for(region)
+            fig = choropleth_figure(
+                latest, theme or "light",
+                est_sel, {"station": est_sel},
+                region, gec,
+            )
+            # Forzar autosize para que llene el contenedor
+            fig.update_layout(autosize=True, margin={"r":0,"t":0,"l":0,"b":0})
+
+        # 2. Construir la vista de texto (sin inyectarle el mapa)
+        modo_activo = modo if modo in ("usual", "tecnico") else "usual"
+        vig, _dias, cuerpo = construir_vista(
+            estado, 0, "general",
+            modo=modo_activo,
+            incluir_mapa=False,
+            comunas_limpias=_comunas_limpias(region),
+            mapa_personalizado=None, # <-- Ya no inyectamos el mapa aquí
+        )
+
+        # 3. Mascota
+        try:
+            est = parse_estado(estado, hoy_local())
+            _, _, pron = est.dias[0]
+            cond = clasificar(pron.pm10, pron.pm25).condicion
+            mascot = comp_mascota_reactiva(
+                condicion=cond,
+                prob_lluvia=pron.meteo.prob_lluvia,
+                humedad=pron.meteo.humedad,
+                viento_ms=pron.meteo.viento_ms,
+            )
+        except Exception:
+            mascot = comp_mascota_reactiva("Bueno")
+
+        # Devolvemos los 4 outputs (texto, vista, mascota y figura del mapa)
+        return vig, cuerpo, mascot, fig
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return (
+            "", 
+            html.Div(f"Error interno: {e}", className="bl-error"), 
+            comp_mascota_reactiva("Regular"),
+            go.Figure()
+        )
+    try:
+        region = region or DEFAULT_REGION
+        estado = estado_desde_region(region, station)
+        
+        df = current_data(region)
+        mapa = None
+        if df is not None and not df.empty:
+            gec = condiciones_24h(df)
+            latest = latest_rows(df)
+            est_sel = station or default_station_for(region)
+            fig = choropleth_figure(
+                latest, theme or "light",
+                est_sel, {"station": est_sel},
+                region, gec,
+            )
+            fig.update_layout(autosize=True, margin={"r":0,"t":0,"l":0,"b":0})
+            
+            mapa = panel(
+                "Mapa de estaciones por comuna",
+                dcc.Graph(
+                    figure=fig, 
+                    config={"displayModeBar": False, "responsive": True}
+                ),
+                sub="Color: condición GEC (promedio 24 h)",
+                cls="grow",
+            )
+
+        modo_activo = modo if modo in ("usual", "tecnico") else "usual"
+        vig, _dias, cuerpo = construir_vista(
+            estado, 0, "general",
+            modo=modo_activo,
+            incluir_mapa=False,
+            comunas_limpias=_comunas_limpias(region),
+            mapa_personalizado=mapa,
+        )
+
+        try:
+            est = parse_estado(estado, hoy_local())
+            _, _, pron = est.dias[0]
+            cond = clasificar(pron.pm10, pron.pm25).condicion
+            mascot = comp_mascota_reactiva(
+                condicion=cond,
+                prob_lluvia=pron.meteo.prob_lluvia,
+                humedad=pron.meteo.humedad,
+                viento_ms=pron.meteo.viento_ms,
+            )
+        except Exception:
+            mascot = comp_mascota_reactiva("Bueno")
+
+        return vig, cuerpo, mascot
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return (
+            "", 
+            html.Div(f"Error interno: {e}", className="bl-error"), 
+            comp_mascota_reactiva("Regular")
+        )

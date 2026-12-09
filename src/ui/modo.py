@@ -84,14 +84,12 @@ def _como_lista(nodo):
 
 
 def integrar(layout):
-    """Añade el Store y el control segmentado al layout general: va al inicio de `.nav-right`."""
+    """Añade el Store y el flag al layout general. Ya no inyecta el control visual."""
     destino = _buscar(layout, "nav-right")
     if destino is not None:
-        _como_lista(destino).insert(0, control())
         extra = [store(), flag()]
     else:
-        log.warning("No encontré .nav-right en el layout: el control de modo va en una barra propia.")
-        extra = [html.Div(control(), className="modo-bar"), store(), flag()]
+        extra = [store(), flag()]
     if not hasattr(layout, "children"):
         return html.Div([layout, *extra])
     _como_lista(layout).extend(extra)
@@ -101,42 +99,24 @@ def integrar(layout):
 def registrar(app):
     @app.callback(
         Output("modo", "data"),
-        Output("btn-modo-usual", "className"),
-        Output("btn-modo-tecnico", "className"),
-        Output("btn-modo-usual", "aria-pressed"),
-        Output("btn-modo-tecnico", "aria-pressed"),
-        Output("detail-toggle", "className"),      # NUEVO: Sincroniza el botón Detalle
-        Input("btn-modo-usual", "n_clicks"),
-        Input("btn-modo-tecnico", "n_clicks"),
-        Input("detail-toggle", "n_clicks"),        # NUEVO: Escucha el botón Detalle
+        Output("detail-toggle", "className"),
+        Input("detail-toggle", "n_clicks"),
         State("modo", "data"),
     )
-    def _sincronizar(_n_usual, _n_tec, _n_detail, guardado):
-        trig = ctx.triggered_id
-        if trig == "btn-modo-usual":
-            elegido = "usual"
-        elif trig == "btn-modo-tecnico":
-            elegido = "tecnico"
-        elif trig == "detail-toggle":
-            # Si presiona "Detalle", alterna entre técnico y usual
+    def _sincronizar(n_clicks, guardado):
+        # El botón es el único que cambia el modo permanente
+        if n_clicks:
             elegido = "usual" if normalizar(guardado) == "tecnico" else "tecnico"
         else:
             elegido = normalizar(guardado)
 
-        cls_u, cls_t, aria_u, aria_t = _clases_y_aria(elegido)
-        
-        # Sincroniza el botón Detalle visualmente
         cls_detail = "detail-toggle is-active" if elegido == "tecnico" else "detail-toggle"
+        return elegido, cls_detail
 
-        if trig in ("btn-modo-usual", "btn-modo-tecnico", "detail-toggle"):
-            out_modo = elegido
-        else:
-            out_modo = elegido if guardado != elegido else no_update
-
-        return out_modo, cls_u, cls_t, aria_u, aria_t, cls_detail
-
+    # Publica el modo en el HTML para que JS se entere
+        # Esto inyecta data-modo="tecnico" o data-modo="usual" en la etiqueta <html>
     app.clientside_callback(
-        "function(m){var v=(m==='tecnico')?'tecnico':'usual';document.documentElement.dataset.modo=v;return v;}",
+        "function(m){var v=(m==='tecnico')?'tecnico':'usual';document.documentElement.setAttribute('data-modo', v);return v;}",
         Output("modo-flag", "children"),
         Input("modo", "data"),
     )

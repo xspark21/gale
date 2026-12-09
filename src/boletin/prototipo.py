@@ -1019,6 +1019,20 @@ def construir_vista(
     from src.boletin.mapa_estaciones import comp_mapa_estaciones
 
     if usual:
+        # Lógica clara: si hay mapa personalizado (de hoy.py), se usa. Si no, se usa el de prototipo.
+        if mapa_personalizado is not None:
+            bloque_mapa = mapa_personalizado
+        elif incluir_mapa:
+            bloque_mapa = html.Details(
+                [
+                    html.Summary("Mapa de estaciones por comuna"),
+                    html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), className="bl-embed"),
+                ],
+                className="us-disclosure",
+            )
+        else:
+            bloque_mapa = None
+
         cuerpo = html.Div(
             className="bl-body is-usual us-editorial-grid",
             children=[
@@ -1027,18 +1041,7 @@ def construir_vista(
                     children=[
                         comp_hero_usual(clas, pron, etiqueta, perfil),
                         comp_zonas_actividad_usual(c, pron, comunas_limpias),
-                        mapa_personalizado if mapa_personalizado is not None else (
-                            html.Details(
-                                [
-                                    html.Summary("Mapa de estaciones por comuna"),
-                                    mapa_personalizado if mapa_personalizado is not None else (
-                                        html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), className="bl-embed")
-                                        if incluir_mapa else None
-                                    ),
-                                ],
-                                className="us-disclosure",
-                            ) if incluir_mapa else None
-                        ),
+                        bloque_mapa,  # <-- Se inyecta limpiamente aquí
                     ],
                 ),
                 html.Div(
@@ -1066,7 +1069,7 @@ def construir_vista(
                     ],
                 ),
             ],
-        )
+        ) 
     else:
         cols = [
             html.Div(
