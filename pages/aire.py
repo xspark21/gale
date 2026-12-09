@@ -1,34 +1,60 @@
-﻿"""Aire: mapa del ICA y estadísticos de contaminantes de la estación seleccionada."""
+"""Aire: mapa de la condición GEC por comuna (con estación o modelada por IDW) y estadísticos de la seleccionada."""
 from __future__ import annotations
 
 import dash
-from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, dcc, html, no_update
-
-from src import interpretacion as interp
-from src.choropleth import choropleth_figure, legend
-from src.components import (
-    aire_series,
-    aire_stats,
-    fill,
-    heatmap,
-    num,
-    panel,
-    station_table,
+from dash import (
+    ALL,
+    Input,
+    Output,
+    State,
+    callback,
+    clientside_callback,
+    ctx,
+    dcc,
+    html,
+    no_update,
 )
-from src.data import (
+
+from src.boletin.gec import ACCIONES, condiciones_24h
+from src.boletin.gec import color as gec_color
+from src.datos.series import (
     ALERT_AQI,
     DEFAULT_REGION,
     current_data,
     default_station_for,
     latest_rows,
 )
-from src.gec import ACCIONES, color as gec_color, condiciones_24h
-from src.mascota import comp_mascota_reactiva
-from src.modo import hechos, normalizar
+from src.dominio import interpretacion as interp
+from src.ui.choropleth import choropleth_figure, legend
+from src.ui.components import (
+    aire_series,
+    aire_stats,
+    dn,
+    dual,
+    fill,
+    heatmap,
+    num,
+    panel,
+    st_link,
+    station_table,
+)
+from src.ui.mascota import comp_mascota_reactiva
+from src.ui.modo import hechos, normalizar
 
 dash.register_page(__name__, path="/aire", name="Aire", title="Red de monitoreo · Aire", order=3)
 
 EMPTY = html.P("Sin datos para esta región.", className="empty")
+
+ICA_HELP = ("Riesgo respiratorio ahora mismo, según la escala EPA calculada con PM2.5. "
+            "0–50: aire limpio, sin precaución. 51–100: aceptable, pero asmáticos y niños pueden notar síntomas. "
+            "101–150: alerta para grupos sensibles, reduce esfuerzo al aire libre. "
+            "151–200: toda la población debería reducir actividad al aire libre. "
+            "Sobre 200: evita salir si puedes.")
+
+MODEL_HELP = ("Cada comuna se colorea con su condición GEC (promedio de 24 h de MP2,5 y MP10). Las comunas con estación "
+              "usan su serie simulada del CSV; las demás se estiman por IDW desde las estaciones de la región, corrigiendo "
+              "por viento (dispersa) y lluvia (lava la atmósfera). La columna 'Fuente' de la tabla indica de cuál de los "
+              "dos casos viene cada dato.")
 
 layout = html.Div(
     id="air-root",
@@ -52,13 +78,14 @@ layout = html.Div(
         html.Div(className="view split", children=[
             html.Div(className="col", children=[
                 panel(
-                    "Mapa de estaciones",
+                    "Mapa de comunas",
                     [fill("aire-map"), legend()],
-                    sub="Color: condición GEC (promedio 24 h). Punto: estación",
+                    sub="Color: condición GEC (promedio 24 h). Punto: comuna",
+                    help_text=MODEL_HELP,
                     cls="grow",
                 ),
                 panel(
-                    "Red de estaciones",
+                    "Comunas de la red",
                     html.Div(id="aire-network", className="net-body"),
                     sub="Ordenada por condición GEC y MP2,5 (24 h)",
                     actions=[
@@ -137,7 +164,7 @@ def switch_view(*_):
     Output("aire-series", "figure"),
     Output("aire-network", "children"),
     Output("air-mascot-wrap", "children"),
-    Input("refresh", "n_intervals"),
+    Input("data-key", "data"),
     Input("station", "data"),
     Input("region-select", "value"),
     Input("map-focus", "data"),
@@ -165,6 +192,7 @@ def update_aire(_, station, region, focus, theme, view, modo):
     latest = latest_rows(df)
     gec = condiciones_24h(df)
     row = series.iloc[-1]
+    measured = bool(row["has_station"])
     g = gec.loc[station] if station in gec.index else None
     cond = g["cond"] if g is not None else "Sin dato"
     color = gec_color(cond)
@@ -192,24 +220,32 @@ def update_aire(_, station, region, focus, theme, view, modo):
         unidad = []
     else:
         valor = html.Span(f"{g['pm25']:.0f}" if g is not None else "–", className="aqi-value")
-        unidad = [html.Span("µg/m³ MP2,5 · 24 h", className="aqi-unit")]
+        unidad = [
+            html.Span("µg/m³ MP2,5 · 24 h", className="aqi-unit"),
+            # el ICA (EPA) sigue visible como número de referencia, con su ayuda contextual (Shift)
+            html.Span(f"ICA {int(row['aqi'])}", className="aqi-unit", **{"data-help": ICA_HELP}),
+        ]
 
-    pm25_val = float(g["pm25"]) if g is not None else None
+    origen = "" if measured else f" Valor modelado por IDW desde {row['nearest_station']} ({row['nearest_km']:.1f} km)."
     head = [
-    html.Div(
-        [
-            html.P(f"Estación {station}", className="bl-kicker"),
-            html.H2(frase, className="us-section-title", style={"fontSize": "1.22rem", "lineHeight": "1.3"}),
-        ],
-        style={"--cond": color, "flex": "1", "minWidth": "220px"},
-    ),
-    html.Div(
-        [valor, *unidad, html.Span([html.Span(className="aqi-dot"), cond], className="aqi-label")],
-        className="aqi-block",
-        style={"--cond": color},
-    ),
-]
+        html.Div(
+            [
+                html.Div([st_link("clima", station, "Ver en Clima"), " · ", region], className="station-crumb"),
+                html.P(f"Estación {station}", className="bl-kicker"),
+                html.H2(frase, className="us-section-title", style={"fontSize": "1.22rem", "lineHeight": "1.3"}),
+                html.P(origen.strip(), className="us-section-meta") if origen else None,
+            ],
+            style={"--cond": color, "flex": "1", "minWidth": "220px"},
+            **{"data-tip": f"st:aire:{station}"},
+        ),
+        html.Div(
+            [valor, *unidad, html.Span([html.Span(className="aqi-dot"), cond], className="aqi-label")],
+            className="aqi-block",
+            style={"--cond": color},
+        ),
+    ]
 
+    src = "serie de la estación (simulada)" if measured else f"modelado por IDW desde {row['nearest_station']}"
     if usual:
         stats = (
             hechos(interp.resumen_estacion(cond, g["pm25"]))
@@ -219,14 +255,16 @@ def update_aire(_, station, region, focus, theme, view, modo):
         notes = (
             "El nivel se calcula con el promedio de 24 h de MP2,5 y MP10 (manda el peor de los dos). "
             + interp.NOTA_EQUIVALENCIA
+            + f" Dato {src}."
         )
     else:
         stats = aire_stats(series, ALERT_AQI)
         ratio = row["pm25"] / row["pm10"] if row["pm10"] else 0.0
-        notes = (
+        notes = dual(
+            f"Ventana de 24 h. Dato {src}. Condición Plan GEC 2026: promedio 24 h de MP2,5 y MP10.",
             f"Condición Plan GEC 2026: promedio 24 h de MP2,5 y MP10. ICA (escala EPA sobre PM2,5) de referencia: "
             f"alerta técnica sobre {ALERT_AQI}. Mín., máx., media, mediana y P95 de 24 h; horas sobre guía OMS 2021. "
-            f"Relación MP2,5/MP10 actual: {ratio:.2f}."
+            f"Relación MP2,5/MP10 actual: {ratio:.2f}. Dato {src}. Fuentes: EPA y OMS.",
         )
 
     if view == "calor":
@@ -244,7 +282,8 @@ def update_aire(_, station, region, focus, theme, view, modo):
                 for _, r in tab.iterrows()
             ]
             foot = [["Promedio", interp.NOMBRES[gec_cond_media(tab)], interp.cig_corto(tab["pm25_24"].mean())]]
-            network = station_table(["Estación", "Aire hoy", "Equivale a"], records, station, foot, "aire")
+            network = station_table(["Comuna", "Aire hoy", "Equivale a"], records, station, foot, "aire",
+                                    tip_mode=True, link_page="clima")
         else:
             records = [
                 (
@@ -257,38 +296,33 @@ def update_aire(_, station, region, focus, theme, view, modo):
                         str(int(r["aqi"])),
                         num(r["o3"], 0),
                         num(r["no2"]),
+                        "Estación" if r["has_station"] else f"Modelado ({r['nearest_km']:.0f} km)",
+                        dn(r["pm25_24"]),
+                        dn(r["aqi"]),
                     ],
                 )
                 for _, r in tab.iterrows()
             ]
             cols = ["pm25_24", "pm10_24", "aqi", "o3", "no2"]
-            mean, std = tab[cols].mean(), tab[cols].std(ddof=1)
+            st_only = tab[tab["has_station"]]
+            base = st_only if not st_only.empty else tab
+            mean, std = base[cols].mean(), base[cols].std(ddof=1)
+            sufijo = " (con estación)" if not st_only.empty else ""
             foot = [
-                [
-                    "Media",
-                    "",
-                    num(mean["pm25_24"], 0),
-                    num(mean["pm10_24"], 0),
-                    num(mean["aqi"], 0),
-                    num(mean["o3"], 0),
-                    num(mean["no2"]),
-                ],
-                [
-                    "DE",
-                    "",
-                    num(std["pm25_24"], 0),
-                    num(std["pm10_24"], 0),
-                    num(std["aqi"], 0),
-                    num(std["o3"], 0),
-                    num(std["no2"]),
-                ],
+                ["Media" + sufijo, "", num(mean["pm25_24"], 0), num(mean["pm10_24"], 0), num(mean["aqi"], 0),
+                 num(mean["o3"], 0), num(mean["no2"]), "", "", ""],
+                ["DE" + sufijo, "", num(std["pm25_24"], 0), num(std["pm10_24"], 0), num(std["aqi"], 0),
+                 num(std["o3"], 0), num(std["no2"]), "", "", ""],
             ]
             network = station_table(
-                ["Estación", "Condición", "MP2,5", "MP10", "ICA", "O₃", "NO₂"],
+                ["Comuna", "Condición", "MP2,5", "MP10", "ICA", "O₃", "NO₂", "Fuente",
+                 ("MP2,5 exacto", "tech"), ("ICA exacto", "tech")],
                 records,
                 station,
                 foot,
                 "aire",
+                tip_mode=True,
+                link_page="clima",
             )
 
     return (
@@ -304,7 +338,7 @@ def update_aire(_, station, region, focus, theme, view, modo):
 
 def gec_cond_media(tab):
     """Condición GEC del promedio de las estaciones listadas."""
-    from src.gec import clasificar
+    from src.boletin.gec import clasificar
     return clasificar(tab["pm10_24"].mean(), tab["pm25_24"].mean())[1]
 
 

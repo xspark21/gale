@@ -1,10 +1,33 @@
-﻿"""Clima: mapa de estaciones y estadísticos de la estación seleccionada."""
+"""Clima: mapa regional por comuna (con estación o modelada por IDW), viento real y estadísticos de la seleccionada."""
 from __future__ import annotations
 
 import dash
-from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, html, no_update
+import plotly.graph_objects as go
+from dash import (
+    ALL,
+    Input,
+    Output,
+    State,
+    callback,
+    clientside_callback,
+    ctx,
+    dcc,
+    html,
+    no_update,
+)
 
-from src.components import (
+from src.datos.series import (
+    CLIMA_ROWS,
+    DEFAULT_REGION,
+    # current_country,  # PAIS-OFF
+    current_data,
+    current_wind,
+    default_station_for,
+    latest_rows,
+    rain_24h,
+)
+from src.ui.components import (
+    GRAPH_CONFIG,
     clima_series,
     clima_stats,
     fill,
@@ -13,25 +36,39 @@ from src.components import (
     panel,
     station_table,
 )
-from src.data import (
-    CLIMA_ROWS,
-    DEFAULT_REGION,
-    current_data,
-    default_station_for,
-    latest_rows,
-    rain_24h,
-)
-from src.mascota import comp_mascota_reactiva
+from src.ui.mascota import comp_mascota_reactiva
 
 dash.register_page(__name__, path="/clima", name="Clima", title="Red de monitoreo · Clima", order=2)
 
 EMPTY = html.P("Sin datos para esta región.", className="empty")
+
+MAP_HELP = ("Cada punto es una comuna: los más grandes tienen estación (serie simulada del CSV) y los chicos se estiman "
+            "por IDW desde las estaciones de la región. El color es la temperatura (simulada) de cada comuna. Las flechas "
+            "son viento real de Open-Meteo (modelo global de 9 a 25 km, una flecha por celda de ~22 km), independiente de "
+            "los datos simulados; si no hay conexión no se dibujan. Al expandir el panel aparecen las estadísticas y la "
+            "serie de las últimas horas.")
+
+
+def _overlay_legend(region_label: str, wind=None) -> html.Div:
+    return html.Div([
+        html.P("Escala", className="overlay-title"),
+        html.Div(className="legend-gradient"),
+        html.Div([
+            html.Span("0 °C"), html.Span("35 °C"),
+        ], className="legend-labels"),
+        # la nota solo aparece si de verdad llegó viento (sin red o con TC_WIND=off no hay flechas)
+        html.P(f"Flechas: viento real de Open-Meteo, {str(wind['time_utc'].iloc[0]).replace('T', ' ')} UTC "
+               "(largo ∝ velocidad)", className="overlay-note") if wind is not None and not wind.empty else None,
+        html.P(region_label, className="overlay-note"),
+    ])
+
 
 layout = html.Div(
     id="cli-root",
     className="bl us-page",
     **{"data-theme": "light"},
     children=[
+        # dcc.Store(id="clima-level", data="region"),  # PAIS-OFF
         html.Header([
             html.Div([
                 html.P(id="cli-kicker", children="Red de monitoreo · Meteorología", className="bl-kicker"),
@@ -47,9 +84,33 @@ layout = html.Div(
         ], className="bl-top"),
         html.Div(className="view split", children=[
             html.Div(className="col", children=[
-                panel("Mapa de estaciones", fill("clima-map"), sub="Etiqueta: temperatura actual", cls="grow"),
                 panel(
-                    "Red de estaciones",
+                    "Mapa de comunas",
+                    [
+                        fill("clima-map"),
+                        html.Div([
+                            html.Div([
+                                html.P("Últimas 24 h", className="overlay-title"),
+                                html.Div(id="map-overlay-stats"),
+                            ], className="map-overlay map-overlay-bl"),
+                            html.Div([
+                                html.P("Últimas 48 h", className="overlay-title"),
+                                dcc.Graph(id="map-overlay-series", config=GRAPH_CONFIG,
+                                          style={"height": "170px"}),
+                            ], className="map-overlay map-overlay-br"),
+                        ], className="map-overlay-layer"),
+                    ],
+                    sub="Color: temperatura simulada. Flechas: viento real (Open-Meteo)",
+                    help_text=MAP_HELP,
+                    # PAIS-OFF: botones de nivel
+                    # actions=[
+                    #     html.Button("País", id="clima-level-country", className="seg", n_clicks=0, type="button"),
+                    #     html.Button("Región", id="clima-level-region", className="seg on", n_clicks=0, type="button"),
+                    # ],
+                    cls="grow",
+                ),
+                panel(
+                    "Comunas de la red",
                     html.Div(id="clima-network", className="net-body"),
                     sub="Última medición, ordenada por temperatura",
                 ),
@@ -73,7 +134,7 @@ layout = html.Div(
                 panel(
                     "Últimas 48 h",
                     fill("clima-series"),
-                    sub="Línea sólida: estación. Punteada: promedio de la red",
+                    sub="Línea sólida: comuna seleccionada. Punteada: promedio de la red",
                     cls="grow",
                 ),
             ]),
@@ -82,8 +143,63 @@ layout = html.Div(
 )
 
 
+# PAIS-OFF: nivel País desactivado (era lento: 346 comunas, mapa de 1,8 MB). Para reactivarlo, descomentar
+# este callback, el Store y los botones del panel, y la rama `level` de update_clima.
+# @callback(
+#     Output("clima-level", "data"),
+#     Output("clima-level-country", "className"),
+#     Output("clima-level-region", "className"),
+#     Output("map-focus", "data", allow_duplicate=True),
+#     Input("clima-level-country", "n_clicks"),
+#     Input("clima-level-region", "n_clicks"),
+#     State("map-focus", "data"),
+#     prevent_initial_call="initial_duplicate",
+# )
+# def switch_level(n_country, n_region, current_focus):
+#     # En la carga inicial Dash también reporta un "trigger"; solo cuenta como clic si n_clicks > 0.
+#     clicked = ctx.triggered_id if (n_country or n_region) else None
+#     level = "country" if clicked == "clima-level-country" else "region"
+#     classes = ("seg on" if level == "country" else "seg", "seg on" if level == "region" else "seg")
+#     if clicked is None:  # carga inicial: nivel Región y sin tocar el foco (lo usan los enlaces ?est=)
+#         return level, *classes, no_update
+#     # Al cambiar de nivel se suelta el foco en la comuna: si no, el mapa se re-centra en ella (zoom 8.2) en cada
+#     # render y "País" nunca muestra el país. Un seq nuevo además reinicia la cámara (uirevision).
+#     seq = (current_focus or {}).get("seq", 0) + 1
+#     return level, *classes, {"station": None, "seq": seq}
+
+
 def _coord(v: float) -> str:
     return num(v, 4)
+
+
+def _compact_stats(series) -> html.Div:
+    from src.dominio.stats import summarize
+    keys = [("temp", "Temp", "°C", 1), ("humedad", "Hum", "%", 0),
+            ("viento", "Viento", "km/h", 1), ("precip", "Lluvia", "mm", 1)]
+    rows = []
+    for k, label, unit, d in keys:
+        s = summarize(series[k])
+        rows.append(html.Tr([
+            html.Td(label, className="ov-label"),
+            html.Td(f"{s['mean']:.{d}f}", className="ov-num"),
+            html.Td(f"{s['min']:.{d}f}", className="ov-num"),
+            html.Td(f"{s['max']:.{d}f}", className="ov-num"),
+        ]))
+    return html.Table([
+        html.Thead(html.Tr([
+            html.Th(""), html.Th("media", className="ov-num"),
+            html.Th("mín", className="ov-num"), html.Th("máx", className="ov-num"),
+        ])),
+        html.Tbody(rows),
+    ], className="overlay-table")
+
+
+def _mini_series(df, station, theme):
+    from src.ui.components import line_figure
+    st = df[df["estacion"] == station]
+    if st.empty:
+        return None
+    return line_figure(st["timestamp"], st["temp"], theme, unit="°C")
 
 
 clientside_callback(
@@ -116,7 +232,9 @@ def _actualizar_kicker_clima(stamp):
     Output("clima-series", "figure"),
     Output("clima-network", "children"),
     Output("cli-mascot-wrap", "children"),
-    Input("refresh", "n_intervals"),
+    Output("map-overlay-stats", "children"),
+    Output("map-overlay-series", "figure"),
+    Input("data-key", "data"),
     Input("station", "data"),
     Input("region-select", "value"),
     Input("map-focus", "data"),
@@ -131,8 +249,12 @@ def update_clima(_, station, region, focus, theme, relayout):
             condicion="Regular",
             frase_personalizada="Sin mediciones disponibles en esta región.",
         )
-        return [EMPTY], "", "", {}, {}, "", mascot_vacio
+        return [EMPTY], "", "", {}, {}, "", mascot_vacio, "", go.Figure()
 
+    # PAIS-OFF: al cambiar de nivel se descartaba la cámara del mapa y se usaba current_country()
+    # if "clima-level.data" in ctx.triggered_prop_ids:
+    #     relayout = None
+    # df = current_country() if level == "country" else current_data(region)
     station = station or default_station_for(region)
     series = df[df["estacion"] == station]
     if series.empty:
@@ -168,72 +290,44 @@ def update_clima(_, station, region, focus, theme, relayout):
 
     head = [
         html.Div([
-            html.P("Estación seleccionada", className="bl-kicker"),
+            html.P("Comuna seleccionada", className="bl-kicker"),
             html.H2(station, className="us-section-title", style={"fontSize": "1.35rem"}),
             html.P(
-                f"{_coord(row['lat'])}, {_coord(row['lon'])} · {row['timestamp']:%d-%m-%Y %H:%M}",
+                f"{_coord(row['lat'])}, {_coord(row['lon'])} · {row['timestamp']:%d-%m-%Y %H:%M} · Vista {region}",
                 className="us-section-meta",
             ),
         ])
     ]
-    notes = (
-        f"Mín., máx., media, mediana y desviación estándar (DE) de las últimas 24 h. Tend. 6 h es la pendiente por "
-        f"hora de la recta ajustada a las últimas 6 h. Precipitación acumulada en 24 h: "
-        f"{lluvia_mm:.1f} mm ({wet} h con lluvia)."
-    )
+    notes = ("Ventana de 24 h. Δ en presión es 3 h (mejor indicador de tormenta); "
+             "en el resto, 1 h. Tend. 6 h* es la pendiente de las últimas 6 h: en ciclos "
+             "diarios refleja el sol, no una anomalía; no es una predicción. "
+             "Precipitación se muestra como acumulado, horas con lluvia e intensidad máxima. "
+             f"Acumulado de esta comuna en 24 h: {lluvia_mm:.1f} mm ({wet} h con lluvia).")
 
     ordered = latest.sort_values("temp", ascending=False)
-    records = [
-        (
-            r["estacion"],
-            [
-                r["estacion"],
-                num(r["temp"]),
-                num(r["humedad"], 0),
-                num(r["viento"]),
-                num(r["presion"]),
-                num(rain[r["estacion"]]),
-            ],
-        )
-        for _, r in ordered.iterrows()
-    ]
+    records = [(r["estacion"], [r["estacion"], num(r["temp"]), num(r["humedad"], 0),
+                                num(r["viento"]), num(r["presion"]), num(rain.get(r["estacion"], 0))])
+               for _, r in ordered.iterrows()]
     cols = ["temp", "humedad", "viento", "presion"]
     mean = latest[cols].mean()
     std = latest[cols].std(ddof=1)
-    foot = [
-        [
-            "Media",
-            num(mean["temp"]),
-            num(mean["humedad"], 0),
-            num(mean["viento"]),
-            num(mean["presion"]),
-            num(rain.mean()),
-        ],
-        [
-            "DE",
-            num(std["temp"]),
-            num(std["humedad"], 0),
-            num(std["viento"]),
-            num(std["presion"]),
-            num(rain.std(ddof=1)),
-        ],
-    ]
-    network = station_table(
-        ["Estación", "Temp. °C", "Hum. %", "Viento", "Presión", "Lluvia 24h"],
-        records,
-        station,
-        foot,
-        "clima",
-    )
-    return (
-        head,
-        clima_stats(series, CLIMA_ROWS),
-        notes,
-        map_figure(latest, theme, station, "clima", focus, relayout),
-        clima_series(df, station, theme),
-        network,
-        mascot,
-    )
+    foot = [["Media (todas)", num(mean["temp"]), num(mean["humedad"], 0), num(mean["viento"]),
+             num(mean["presion"]), num(rain.mean())],
+            ["Desv. est. (todas)", num(std["temp"]), num(std["humedad"], 0), num(std["viento"]),
+             num(std["presion"]), num(rain.std(ddof=1))]]
+    network = station_table(["Comuna", "Temp. °C", "Hum. %", "Viento km/h", "Presión hPa", "Lluvia 24 h mm"],
+                            records, station, foot, "clima")
+
+    # Viento real (Open-Meteo): bajo demanda, 1 petición por región y hora; None si no hay red o TC_WIND=off
+    wind = current_wind(region)
+    fig_map = map_figure(latest, theme, station, "clima", focus, relayout, show_labels=True, wind=wind)
+
+    overlay_stats = _compact_stats(series)
+    overlay_series = _mini_series(df, station, theme) or go.Figure()
+
+    return (head, clima_stats(series, CLIMA_ROWS), notes,
+            fig_map, clima_series(df, station, theme), network,
+            mascot, overlay_stats, overlay_series)
 
 
 @callback(

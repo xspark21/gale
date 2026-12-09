@@ -2,15 +2,13 @@
 import logging
 import os
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-os.chdir(ROOT)  # data/, assets/, pages/ y estado.json se resuelven siempre desde la carpeta del proyecto
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-from dash import Dash, Input, Output  # noqa: E402
+from dash import Dash, Input, Output
 
-import prototipo_calidad_aire1 as boletin  # noqa: E402
-from src import modo  # noqa: E402
-from src.layout import INDEX_STRING, create_layout  # noqa: E402
+from src.boletin import prototipo as boletin
+from src.ui import modo
+from src.ui.layout import INDEX_STRING, create_layout
 
 FONTS = (
     "https://fonts.googleapis.com/css2?"
@@ -28,25 +26,21 @@ app = Dash(
     meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
 )
 
-# Colores de condición GEC (fuente única: ESTILO) + inicialización temprana de data-theme para evitar flash blanco
-_head_inject = (
-    f"<style>{boletin.COND_VARS}</style>"
-    "<script>"
-    "(function(){"
-    "try{"
-    "var raw=localStorage.getItem('theme');"
-    "var t=raw?JSON.parse(raw):'light';"
-    "if(t!=='dark'&&t!=='light')t='light';"
-    "document.documentElement.setAttribute('data-theme',t);"
-    "}catch(e){document.documentElement.setAttribute('data-theme','light');}"
-    "})();"
-    "</script>"
-)
+# Colores de condición GEC (fuente única: ESTILO). El tema inicial (data-theme) ya lo fija INDEX_STRING con la
+# clave `tc-theme`, la misma que escribe el botón de tema.
+_head_inject = f"<style>{boletin.COND_VARS}</style>"
 app.index_string = INDEX_STRING.replace("</head>", _head_inject + "</head>", 1)
 if _head_inject not in app.index_string:
-    logging.warning("INDEX_STRING no tiene </head>: faltan las variables --c-* y la inicialización de tema.")
+    logging.warning("INDEX_STRING no tiene </head>: faltan las variables --c-* de las condiciones GEC.")  # noqa: LOG015
 
-app.layout = modo.integrar(create_layout())  # añade el selector «Usuario usual / técnico» y su Store de sesión
+
+def serve_layout():
+    """Función: se evalúa en cada carga y data-key parte con la hora vigente.
+    modo.integrar añade el selector «Usuario usual / técnico» y su Store de sesión."""
+    return modo.integrar(create_layout())
+
+
+app.layout = serve_layout
 modo.registrar(app)
 boletin.registrar(app)  # /api/estado, /api/escenarios/<nombre> y los callbacks de «Hoy»
 

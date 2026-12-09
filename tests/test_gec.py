@@ -1,7 +1,7 @@
 """Pruebas unitarias de clasificación GEC 2026 RM, validación física y escenarios."""
 import pytest
 
-from prototipo_calidad_aire1 import (
+from src.boletin.prototipo import (
     cargar_catalogo,
     clasificar,
     estado_de_escenario,

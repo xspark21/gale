@@ -1,83 +1,32 @@
 ## Use
 
 ```bash
-git switch branch_augusto
-git pull
-uv run src/models/simulacion.py
+git clone https://github.com/xspark21/tarea-4.git
+uv run python -m scripts.simulacion
 uv run main.py
 ```
 
-# branch_augusto cambios
+# main 0.3.0
 
-añadi los datos simulados del alonso al proyecto, solo lo coloqué en `src/models/simulacion.py` y eso generó sus archivos pertinentes y luego ajusté esos datos al `src/data.py` para poder usarlos. hice modificaciones en `pages/aire.py`, `pages/clima.py` para que se actualicen a los cambios de region por lo que ahora podemos visualizar a traves de los datos simulados todas las regiones que son los datos base + ruido para que tengan variabilidad. no hace falta usar el script de las comunas pq está subido el csv con los datos ya guardados
+## integrado desde branch_jp
 
-## mejoras minimas
+Se incorporó el trabajo de `branch_jp` sobre esta rama (sin quitar nada de lo de arriba):
 
-ahora al hacer click en una comuna se selecciona y al hacer doble click se hace zoom. estoy aun pensando en si hacerlo por comuna o provincias como marga marga etc
-
-## pendiente
-
-- [x] que el mapa tenga zonas de calor en base a la calidad del aire (por mejorar precision)
-- [x] que se pueda expandir tanto el mapa a pantalla completa (del dash) para visualizarlo mejor (si se pueden ver las otras metricas como hover mejor [aun no se pueden ver las metricas como hovers o tooltips como se llamen]) 
-- [x] lo mismo para las tablas, graficos etc pero sin hovers
-- [x] corregir el estilo del boton de seleccionar region
-- cambiar la paleta de colores
-
-### este es el resumen q dio la IA para q sea mas explicito (para otra IA)
-
-```markdown
-## Contexto del Proyecto (Branch Augusto - Dashboard Ambiental Chile)
-
-### Arquitectura y avances implementados
-- **Simulación (`src/models/simulacion.py`):** Modelo físico de caja (advección-difusión) + *Gradient Boosting* que genera `data/datos_simulados.csv`, métricas e importancia de variables.
-- **Capa de datos (`src/data.py`):** Cruce de datos simulados con el catálogo `data/comunas_chile.csv`, aplicando variabilidad local y gradiente térmico por latitud para renderizar cualquier región de Chile bajo demanda.
-- **Navegación y UI (`src/layout.py`, `pages/home.py`, `pages/aire.py`, `pages/clima.py`):** 
-  - Selector global de región en el navbar (con estilos corregidos) que actualiza KPIs, gráficos, tablas y mapas.
-  - Modal/expansión a pantalla completa habilitada para mapas, gráficos y tablas.
-- **Interacción en mapa (`src/components.py`):** 1 clic selecciona la comuna conservando el zoom/encuadre; 2 clics (o cambio de región) centra la cámara en la comuna. *(En evaluación: mantener nivel comunal vs. agrupar por provincias, ej. Valparaíso, Marga Marga).*
-
-### Tareas pendientes (Foco técnico para el siguiente paso)
-1. **Mejorar precisión del mapa de calor (ICA):** Refinar la capa actual en Plotly (`Densitymapbox` / `Choroplethmapbox`) ajustando el `radius`, `opacity` y rangos de color según la norma chilena de calidad del aire (ICA), o evaluar el paso a polígonos GeoJSON si están disponibles.
-2. **Tooltips enriquecidos en el mapa:** Configurar `customdata` y `hovertemplate` en la traza del mapa (especialmente útil en vista de pantalla completa) para mostrar métricas adicionales al hacer hover (ej. MP2.5, MP10, temperatura, humedad, viento) sin saturar la interfaz.
-3. **Nueva paleta de colores:** Estandarizar una paleta cromática coherente en `src/layout.py` y `src/components.py` (escalas continuas/discretas para ICA y variables climáticas, fondos, tarjetas y acentos).
+- **Hoy** (`/hoy`): pronóstico GEC y recomendaciones para la población (`src/boletin/prototipo.py`, `data/estado/estado.json`, `data/catalogo/escenarios.json`, `scripts/enviar_escenario.py`).
+- **Mi Bitácora** (`/bitacora`): registros por usuario y estimación de exposición (`src/dominio/bitacora.py`, `src/dominio/exposicion.py`, `data/estado/bitacora.json`).
+- **Modo «En lenguaje diario» / «Detalle técnico»** (`src/ui/modo.py`, `src/dominio/interpretacion.py`), mascota reactiva (`src/ui/mascota.py`) y mapa por condición GEC (`src/ui/choropleth.py`, `src/boletin/gec.py`).
+- Clima y Aire conservan lo de esta rama (IDW por comuna, viento Open-Meteo, tarjetas con Shift, servidor de datos remoto) con el diseño de jp.
+- Pruebas de la clasificación GEC: `uv run --with pytest pytest tests`.
 
 
-```
+## pendiente para finalizar
 
-## structure
-
-```
-.
-├── assets
-│   ├── css
-│   └── figs
-├── data
-│   ├── comunas
-│   ├── comunas_chile.csv
-│   ├── datos_simulados.csv
-│   └── importancia_variables.csv
-├── main.py
-├── metricas.json
-├── pages
-│   ├── aire.py
-│   ├── clima.py
-│   ├── home.py
-│   └── __pycache__
-├── __pycache__
-│   └── main.cpython-313.pyc
-├── pyproject.toml
-├── README.md
-├── src
-│   ├── aqi.py
-│   ├── components.py
-│   ├── data.py
-│   ├── layout.py
-│   ├── models
-│   ├── __pycache__
-│   ├── scripts
-│   └── stats.py
-└── uv.lock
-```
+- [ ] diseño UI/UX (favor de hacerlo en otra rama con el merge listo)
+- [ ] probar el modo servidor/visualizacion
+- [ ] hacer el modo celular
+- [ ] ajustar la informacion: tableros, notas, graficos (quitar informacion innecesaria y redundante)
+- [ ] implementar rutas en base a calidad del aire
+- [ ] investigar si se puede hacer seguimiento de gps y guardarlo en la app
 
 # Referencias
 

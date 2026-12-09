@@ -2,11 +2,21 @@
 from __future__ import annotations
 
 import dash
-from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, dcc, html
+from dash import (
+    ALL,
+    Input,
+    Output,
+    State,
+    callback,
+    clientside_callback,
+    ctx,
+    dcc,
+    html,
+)
 from dash.exceptions import PreventUpdate
 
-from mapa_estaciones import resolver_estaciones
-from prototipo_calidad_aire1 import (
+from src.boletin.mapa_estaciones import resolver_estaciones
+from src.boletin.prototipo import (
     cargar_catalogo,
     clasificar,
     estado_de_escenario,
@@ -14,9 +24,9 @@ from prototipo_calidad_aire1 import (
     obtener_estado,
     parse_estado,
 )
-from src import bitacora
-from src.exposicion import PERFILES_ACTIVIDAD, estimar_exposicion
-from src.mascota import NOMBRE_MASCOTA, comp_mascota_reactiva
+from src.dominio import bitacora
+from src.dominio.exposicion import PERFILES_ACTIVIDAD, estimar_exposicion
+from src.ui.mascota import NOMBRE_MASCOTA, comp_mascota_reactiva
 
 dash.register_page(__name__, path="/bitacora", name="Mi Bitácora", order=4)
 
@@ -40,7 +50,7 @@ def _resolver_aire_contexto(escenario_clave: str | None, comuna_lugar: str | Non
         _, _, pron = est.dias[0]
         pm10, pm25 = pron.pm10, pron.pm25
         fuente = est.fuente or "Pronóstico RM"
-    except Exception:
+    except Exception:  # noqa: BLE001
         pm10, pm25, fuente = 135.0, 55.0, "Referencia base"
 
     estaciones = resolver_estaciones(pm10, pm25)
@@ -52,7 +62,7 @@ def _resolver_aire_contexto(escenario_clave: str | None, comuna_lugar: str | Non
                 elegida = e
                 break
     if elegida is None and estaciones:
-        elegida = sorted(estaciones, key=lambda x: x["icap"])[0]
+        elegida = min(estaciones, key=lambda x: x["icap"])
 
     if elegida:
         pm25_ref = float(elegida["pm25"])
@@ -262,7 +272,6 @@ def _register(n, user, name, pwd):
 def _logout(n):
     if not n:
         raise PreventUpdate
-    return None
 
 
 @callback(
