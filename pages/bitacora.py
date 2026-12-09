@@ -27,7 +27,7 @@ from src.boletin.prototipo import (
     obtener_estado,
     parse_estado,
 )
-from src.dominio import bitacora
+from src.dominio import aire_regional, bitacora, lugares
 from src.dominio.exposicion import PERFILES_ACTIVIDAD, estimar_exposicion
 from src.ui.mascota import NOMBRE_MASCOTA, comp_mascota_reactiva
 
@@ -148,6 +148,24 @@ def _mapa_lugares(usuario: str, tema: str | None):
     return html.Div([dcc.Graph(figure=fig, config={"displayModeBar": False}), nota or ""])
 
 
+def _aire_para(sel: dict, escenario: str | None, region_barra: str | None):
+    """(pm25, pm10, condición, fuente, aviso).
+
+    RM: pronóstico y estaciones del boletín (como antes). Otras regiones: aire observado más reciente de la
+    región del lugar (src.datos.series). `aviso` es True solo si el lugar está fuera de la RM y no hubo datos.
+    """
+    lat, lon = sel.get("lat"), sel.get("lon")
+    coords = (lat, lon) if lat is not None and lon is not None else bitacora._resolver_coords(
+        {"comuna_lugar": sel.get("nombre", "")})
+    region = aire_regional.region_del_lugar(*coords) if coords else None
+    region = region or region_barra  # lugar sin ubicación: se usa la región de la barra superior
+    if region and lugares.region_de(region) != "metropolitana":
+        ctx_reg = aire_regional.contexto(region, coords)
+        if ctx_reg:
+            return ctx_reg["pm25"], ctx_reg["pm10"], ctx_reg["condicion"], ctx_reg["fuente"], False
+    return (*_resolver_aire_contexto(escenario, sel.get("nombre")), lugares.fuera_de_rm(sel))
+
+
 layout = html.Div(
     id="bit-root",
     className="bl us-page",
@@ -196,12 +214,15 @@ layout = html.Div(
                         ]),
                     ]),
                     html.Label("Comuna, cerro o parque", className="us-label"),
-                    dcc.Input(
+                    dcc.Dropdown(
                         id="bit-lugar",
-                        type="text",
-                        placeholder="Ej. Cerro Pochoco, Lo Barnechea",
-                        className="us-input",
+                        options=[],
+                        value=None,
+                        placeholder="Escribe y elige: Cerro Pochoco, Parque Araucano, Las Condes…",
+                        searchable=True,
+                        clearable=True,
                     ),
+                    html.Div(id="bit-lugar-hint", className="bl-note", style={"margin": "4px 0 10px"}),
                     html.Div(className="us-form-row", children=[
                         html.Div([
                             html.Label("Duración (min)", className="us-label"),
@@ -366,6 +387,40 @@ def _logout(n):
         raise PreventUpdate
 
 
+def _opcion_lugar(l: dict, consulta: str) -> dict:
+    det = lugares.detalle_region(l)
+    op = {"label": f"{l['nombre']} · {l['tipo']}" + (f" · {det}" if det else ""), "value": lugares.codificar(l)}
+    if consulta:
+        op["search"] = consulta  # el filtro del Dropdown no debe ocultar resultados que vienen del servidor
+    return op
+
+
+@callback(
+    Output("bit-lugar", "options"),
+    Output("bit-lugar-hint", "children"),
+    Input("bit-lugar", "search_value"),
+    Input("region-select", "value"),  # selector de región de la barra superior (src/ui/layout.py)
+    State("bit-lugar", "value"),
+)
+def _buscar_lugar(consulta, region_nombre, actual):
+    region = lugares.region_de(region_nombre)  # «Región de Valparaíso» -> "valparaiso"
+    consulta = (consulta or "").strip()
+    resultados, estado = lugares.buscar(consulta, region=region)
+    opciones = [_opcion_lugar(l, consulta) for l in resultados]
+    if len(consulta) >= 2:  # permite usar el texto tal cual (sin ubicación exacta, p. ej. sin internet)
+        opciones.append({"label": f"Usar «{consulta}» (ubicación aproximada)",
+                         "value": lugares.codificar({"nombre": consulta}), "search": consulta})
+    if actual and all(o["value"] != actual for o in opciones):
+        opciones.insert(0, {"label": lugares.decodificar(actual)["nombre"], "value": actual})
+    if estado == "sin_conexion":
+        hint = "Sin conexión a OpenStreetMap: se muestran solo comunas y lugares del catálogo local."
+    elif region and not lugares.comunas_con_region():
+        hint = "No pude leer la región de las comunas del GeoJSON: no se priorizan por la región de la barra superior."
+    else:
+        hint = "Comunas y lugares del catálogo; búsqueda en línea © colaboradores de OpenStreetMap."
+    return opciones, hint
+
+
 @callback(
     Output("bit-preview-dosis", "children"),
     Input("bit-actividad", "value"),
@@ -374,9 +429,12 @@ def _logout(n):
     Input("bit-distancia", "value"),
     Input("bit-altitud", "value"),
     Input("bit-escenario", "value"),
+    State("region-select", "value"),
 )
-def _preview_exposicion(act, lugar, dur, dist, alt, esc):
-    pm25_ref, pm10_ref, cond_ref, fuente_txt = _resolver_aire_contexto(esc, lugar)
+def _preview_exposicion(act, lugar, dur, dist, alt, esc, region_barra):
+    sel = lugares.decodificar(lugar)
+    lugar = sel["nombre"]
+    pm25_ref, pm10_ref, cond_ref, fuente_txt, aviso = _aire_para(sel, esc, region_barra)
     exp = estimar_exposicion(
         actividad=act or "Trekking",
         pm25_base=pm25_ref,
@@ -396,6 +454,11 @@ def _preview_exposicion(act, lugar, dur, dist, alt, esc):
             f"Altitud estimada: {exp.altitud_m:.0f} m · Condición base: {cond_ref} ({fuente_txt})",
             className="us-dose-context",
         ),
+        *([html.Div(
+            "Este lugar está fuera de la Región Metropolitana y no hay datos de aire de su región: "
+            "se usa la referencia de la RM, así que la dosis es solo orientativa.",
+            className="us-dose-context",
+        )] if aviso else []),
     ])
 
 
@@ -413,12 +476,15 @@ def _preview_exposicion(act, lugar, dur, dist, alt, esc):
     State("bit-escenario", "value"),
     State("bit-notas", "value"),
     State("bit-refresh", "data"),
+    State("region-select", "value"),
     prevent_initial_call=True,
 )
-def _guardar_salida(n, session, fecha, lugar, act, dur, dist, alt, esc, notas, ref):
+def _guardar_salida(n, session, fecha, lugar, act, dur, dist, alt, esc, notas, ref, region_barra):
     if not n or not isinstance(session, dict) or not session.get("usuario"):
         raise PreventUpdate
-    pm25_ref, pm10_ref, cond_ref, fuente_txt = _resolver_aire_contexto(esc, lugar)
+    sel = lugares.decodificar(lugar)
+    lugar = sel["nombre"]
+    pm25_ref, pm10_ref, cond_ref, fuente_txt, aviso = _aire_para(sel, esc, region_barra)
     ok, msg = bitacora.agregar_registro(
         usuario=session["usuario"],
         fecha=fecha,
@@ -431,7 +497,9 @@ def _guardar_salida(n, session, fecha, lugar, act, dur, dist, alt, esc, notas, r
         pm25_ref=pm25_ref,
         pm10_ref=pm10_ref,
         condicion_ref=cond_ref,
-        fuente_aire=fuente_txt,
+        fuente_aire=fuente_txt + (" · referencia RM (lugar fuera de la RM)" if aviso else ""),
+        lat=sel["lat"],
+        lon=sel["lon"],
     )
     if not ok:
         return html.P(msg, className="bl-note", style={"color": "#bf3b3b"}), dash.no_update

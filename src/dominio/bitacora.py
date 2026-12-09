@@ -122,6 +122,8 @@ def agregar_registro(
     pm10_ref: float = 135.0,
     condicion_ref: str = "Regular",
     fuente_aire: str = "",
+    lat: float | None = None,
+    lon: float | None = None,
 ) -> tuple[bool, str]:
     u = (usuario or "").strip().lower()
     lugar = (comuna_lugar or "").strip()
@@ -163,6 +165,12 @@ def agregar_registro(
         "fuente_aire": fuente_aire,
         "creado": datetime.now(timezone.utc).isoformat(),
     }
+
+    try:  # punto exacto elegido en el buscador de lugares (si lo hay)
+        if lat is not None and lon is not None and -90 <= float(lat) <= 90 and -180 <= float(lon) <= 180:
+            registro["lat"], registro["lon"] = round(float(lat), 5), round(float(lon), 5)
+    except (TypeError, ValueError):
+        pass
 
     db = _leer_db()
     db["registros"].setdefault(u, []).append(registro)
