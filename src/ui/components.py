@@ -62,13 +62,22 @@ def _geojson_for(names: frozenset) -> dict:
     return {"type": "FeatureCollection",
             "features": [f for f in _COMUNAS_GEO["features"] if f["properties"].get("Comuna") in names]}
 
+def _nrm(s) -> str:
+    """Nombre sin tildes ni mayúsculas, para comparar comunas entre fuentes."""
+    import unicodedata
+    return " ".join("".join(c for c in unicodedata.normalize("NFD", str(s)) if unicodedata.category(c) != "Mn").lower().split())
+
 def theme_of(value: str | None) -> dict:
     return THEMES.get(value or "light", THEMES["light"])
 
 def num(v: float, d: int = 1) -> str:
+    if v is None or v != v:   # NaN: dato que no existe (p. ej. una estación que no mide MP10)
+        return "\u2013"
     return f"{v:.{d}f}".replace("-", "\u2212")
 
 def signed(v: float, d: int = 1) -> str:
+    if v is None or v != v:
+        return "\u2013"
     if round(v, d) == 0:
         return num(0, d)
     return f"{v:+.{d}f}".replace("-", "\u2212")
@@ -287,6 +296,8 @@ def aire_stats(series: pd.DataFrame, alert_aqi: int) -> html.Div:
     rows = [[label_unit("ICA", ""), num(s["actual"], 0), "\u2014", "\u2014", num(s["min"], 0), num(s["max"], 0),
              num(s["mean"], 0), num(s["median"], 0), num(s["p95"], 0), str(over)]]
     for key, (name, guide, unit, d) in POLLUTANTS.items():
+        if series[key].isna().all():
+            continue  # esta estación no mide el contaminante
         s = summarize(series[key])
         pct = s["actual"] / guide * 100
         over = int((series[key].iloc[-24:] > guide).sum())
@@ -379,12 +390,22 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         ]
         unit = "ICA"
 
-    if _COMUNAS_GEO is not None:
+    # Datos reales: cada punto es una estación y su comuna (columna `comuna`) se pinta solo si tiene estación.
+    # Simulado: la «estación» es el nombre de la comuna y se pintan todas las del catálogo.
+    por_comuna = "comuna" in latest.columns
+    loc, geo_z, geo_names = latest["estacion"], z_vals, frozenset(latest["estacion"])
+    if por_comuna and _COMUNAS_GEO is not None:
+        nombres = {_nrm(f["properties"]["Comuna"]): f["properties"]["Comuna"] for f in _COMUNAS_GEO["features"]}
+        loc = latest["comuna"].map(lambda c: nombres.get(_nrm(c)))
+        ok = loc.notna()
+        loc, geo_z, geo_names = loc[ok], z_vals[ok], frozenset(loc[ok])
+
+    if _COMUNAS_GEO is not None and len(loc):
         fig.add_trace(go.Choroplethmap(
-            geojson=_geojson_for(frozenset(latest["estacion"])),
-            locations=latest["estacion"],
+            geojson=_geojson_for(geo_names),
+            locations=loc,
             featureidkey="properties.Comuna",
-            z=z_vals,
+            z=geo_z,
             zmin=zmin, zmax=zmax,
             colorscale=colorscale,
             marker={"opacity": 0.55, "line": {"width": 0.4, "color": T["line"]}},
@@ -407,6 +428,10 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
     has_st = latest["has_station"].tolist() if "has_station" in latest else [True] * len(latest)
     # tamaño: seleccionada > con estación > modelada (IDW), para que el mapa muestre de dónde sale cada dato
     sizes = [16 if s else (12 if h else 8) for s, h in zip(is_sel, has_st)]
+    if por_comuna:   # que una estación sin polígono (comuna que no calza con el mapa) igual muestre su valor
+        mk = {"color": list(z_vals), "colorscale": colorscale, "cmin": zmin, "cmax": zmax}
+    else:
+        mk = {"color": T["accent"]}
 
     if show_labels:
         if mode == "clima":
@@ -419,7 +444,7 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         fig.add_trace(go.Scattermap(
             lat=latest["lat"], lon=latest["lon"], mode="markers+text",
             customdata=latest["estacion"],
-            marker={"size": sizes, "color": T["accent"], "opacity": 1},
+            marker={"size": sizes, "opacity": 1, **mk},
             text=labels, textposition="top center",
             textfont={"family": FONT, "size": 11, "color": T["fg"]},
             hovertemplate="<extra></extra>",
@@ -428,7 +453,7 @@ def map_figure(latest: pd.DataFrame, theme: str, selected: str | None, mode: str
         fig.add_trace(go.Scattermap(
             lat=latest["lat"], lon=latest["lon"], mode="markers",
             customdata=latest["estacion"],
-            marker={"size": sizes, "color": T["accent"], "opacity": 1},
+            marker={"size": sizes, "opacity": 1, **mk},
             hovertemplate="<extra></extra>",
         ))
 
@@ -505,7 +530,8 @@ def aire_series(df: pd.DataFrame, station: str, theme: str) -> go.Figure:
     T = theme_of(theme)
     st = df[df["estacion"] == station]
     spec = [("aqi", "ICA", [50, 100])] + [
-        (k, f"{n} ({u})", [g]) for k, (n, g, u, _) in POLLUTANTS.items() if k in ("pm25", "pm10", "o3", "no2")
+        (k, f"{n} ({u})", [g]) for k, (n, g, u, _) in POLLUTANTS.items()
+        if k in ("pm25", "pm10", "o3", "no2") and st[k].notna().any()   # sin filas vacías para lo que la estación no mide
     ]
     fig = _rows_figure(len(spec), T)
     for i, (k, label, guides) in enumerate(spec, 1):

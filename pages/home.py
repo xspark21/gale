@@ -15,6 +15,9 @@ from src.boletin.gec import (
 )
 from src.datos.series import (
     DEFAULT_REGION,
+    ENT,
+    ENTS,
+    REAL,
     current_data,
     latest_rows,
     network_hourly,
@@ -68,7 +71,8 @@ layout = html.Div(className="view home", children=[
               actions=dcc.Link("Abrir el control del aire", href="/aire", className="link"), cls="grow"),
     ]),
     panel("Alertas activas", html.Div(id="home-alerts"),
-          sub="Comunas en Alerta GEC o peor. Datos simulados, no estaciones físicas."),
+          sub=(f"{ENTS} en Alerta GEC o peor. Datos preliminares de SINCA." if REAL
+             else "Comunas en Alerta GEC o peor. Datos simulados, no estaciones físicas.")),
 ])
 
 
@@ -154,7 +158,7 @@ def _build_home(region, theme, modo="tecnico"):
         log.warning("Datos insuficientes: latest=%d, net=%d, gec=%d", len(latest), len(net), len(gec))
         return _no_data("Sin registros suficientes en las últimas 48 h.")
 
-    now = net.iloc[-1]
+    now = latest[["temp", "humedad", "pm25", "aqi"]].mean()   # última medición de cada estación, igual que mapas y tablas
     prev24 = net.iloc[-25] if len(net) >= 25 else net.iloc[0]
     rain = rain_24h(df)
     hottest, coldest = latest.loc[latest["temp"].idxmax()], latest.loc[latest["temp"].idxmin()]
@@ -178,8 +182,8 @@ def _build_home(region, theme, modo="tecnico"):
 
     clima_pairs = pairs([
         ("Temperatura media, 48 h", f"{net['temp'].mean():.1f} °C"),
-        ("Comuna más cálida", st_link("clima", hottest["estacion"], f"{hottest['estacion']}, {hottest['temp']:.1f} °C")),
-        ("Comuna más fría", st_link("clima", coldest["estacion"], f"{coldest['estacion']}, {coldest['temp']:.1f} °C")),
+        (f"{ENT} más cálida", st_link("clima", hottest["estacion"], f"{hottest['estacion']}, {hottest['temp']:.1f} °C")),
+        (f"{ENT} más fría", st_link("clima", coldest["estacion"], f"{coldest['estacion']}, {coldest['temp']:.1f} °C")),
         ("Viento máximo", f"{windiest['viento']:.0f} km/h en {windiest['estacion']}"),
     ])
 
@@ -189,59 +193,65 @@ def _build_home(region, theme, modo="tecnico"):
         if age_h > 48:
             status += f" Atención: tienen {age_h:.0f} horas de antigüedad."
         metrics = [
-            metric("Temperatura", f"{now['temp']:.0f} °C", f"Entre {coldest['temp']:.0f} y {hottest['temp']:.0f} °C según la comuna",
+            metric("Temperatura", f"{now['temp']:.0f} °C", f"Entre {coldest['temp']:.0f} y {hottest['temp']:.0f} °C según la {ENT.lower()}",
                    href="/clima", tip="kpi:temp"),
             metric("Humedad", f"{now['humedad']:.0f} %", f"{signed(now['humedad'] - prev24['humedad'], 0)} puntos respecto de ayer",
                    href="/clima", tip="kpi:humedad"),
             metric("Lluvia en 24 h", f"{rain.mean():.1f} mm", f"La mayor cantidad cayó en {rain.idxmax()}",
                    href="/clima", tip="kpi:lluvia"),
             metric("Aire hoy", interp.NOMBRES[net_cond], f"Nivel oficial: {net_cond}", href="/aire", tip="kpi:aqi"),
-            metric("Comunas en alerta", f"{len(alerts)} de {n_est}", f"La más afectada: {worst['estacion']}",
+            metric(f"{ENTS} en alerta", f"{len(alerts)} de {n_est}", f"La más afectada: {worst['estacion']}",
                    href="/aire", tip="kpi:alertas"),
         ]
         aire_pairs = pairs([
             ("Todo el día respirando este aire", interp.cig_corto(pm25_red)),
             ("Una hora de trote", "≈ " + interp._cig(interp.cigarrillos_trote(pm25_red))),
-            ("Comuna más afectada", st_link("aire", worst["estacion"], f"{worst['estacion']}: {interp.NOMBRES[worst['cond']].lower()}")),
-            ("Comunas por nivel", ", ".join(f"{interp.NOMBRES[c].lower()} {counts[c]}" for c in CONDICIONES if c in counts)),
+            (f"{ENT} más afectada", st_link("aire", worst["estacion"], f"{worst['estacion']}: {interp.NOMBRES[worst['cond']].lower()}")),
+            (f"{ENTS} por nivel", ", ".join(f"{interp.NOMBRES[c].lower()} {counts[c]}" for c in CONDICIONES if c in counts)),
         ])
         if alerts.empty:
-            alert_view = _msg("Buenas noticias: ninguna comuna está en alerta ahora.")
+            alert_view = _msg(f"Buenas noticias: ninguna {ENT.lower()} está en alerta ahora.")
         else:
             rows = [[r["estacion"], interp.NOMBRES[r["cond"]], interp.cig_corto(r["pm25_24"])] for _, r in alerts.head(4).iterrows()]
-            alert_view = table(["Comuna", "Aire hoy", "Equivale a"], rows)
+            alert_view = table([ENT, "Aire hoy", "Equivale a"], rows)
     else:
-        desc = (f"Esta red mide el clima de superficie y la calidad del aire en {n_est} comunas de {region}. "
-                f"Aquí está el resumen; Clima y Aire muestran el detalle por comuna. "
-                f"Las comunas son simuladas; no corresponden a estaciones físicas de monitoreo.")
-        status = (f"{n_est} comunas: {n_st} con estación y {n_est - n_st} modeladas por IDW. "
-                  f"Última medición {last:%d-%m-%Y %H:%M}.")
+        if REAL:
+            desc = (f"{n_est} estaciones de monitoreo SINCA en {region}. Aquí está el resumen; Clima y Aire muestran el "
+                    f"detalle por estación. El material particulado es medido (preliminar, sin validar); la meteorología "
+                    f"es del modelo Open-Meteo en la ubicación de cada estación.")
+            status = f"{n_est} estaciones con PM2,5 reciente. Última medición {last:%d-%m-%Y %H:%M}."
+        else:
+            desc = (f"Esta red mide el clima de superficie y la calidad del aire en {n_est} comunas de {region}. "
+                    f"Aquí está el resumen; Clima y Aire muestran el detalle por comuna. "
+                    f"Las comunas son simuladas; no corresponden a estaciones físicas de monitoreo.")
+            status = (f"{n_est} comunas: {n_st} con estación y {n_est - n_st} modeladas por IDW. "
+                      f"Última medición {last:%d-%m-%Y %H:%M}.")
         if age_h > 48:
             status += f" Atención: datos con {age_h:.0f} h de antigüedad."
         metrics = [
             metric("Temperatura media", f"{now['temp']:.1f} °C",
-                   f"De {coldest['temp']:.1f} a {hottest['temp']:.1f} °C entre comunas", href="/clima", tip="kpi:temp"),
+                   f"De {coldest['temp']:.1f} a {hottest['temp']:.1f} °C entre {ENTS.lower()}", href="/clima", tip="kpi:temp"),
             metric("Humedad media", f"{now['humedad']:.0f} %",
                    f"{signed(now['humedad'] - prev24['humedad'], 0)} puntos desde ayer", href="/clima", tip="kpi:humedad"),
             metric("Lluvia en 24 h", f"{rain.mean():.1f} mm", f"Máximo {rain.max():.1f} mm en {rain.idxmax()}",
                    href="/clima", tip="kpi:lluvia"),
             metric("Condición de la red", net_cond, f"ICA medio {net_aqi} ({signed(now['aqi'] - prev24['aqi'], 0)} desde ayer)",
                    href="/aire", tip="kpi:aqi"),
-            metric("Comunas en alerta", f"{len(alerts)} de {n_est}", f"Más crítica: {worst['estacion']}, {worst['cond']}",
+            metric(f"{ENTS} en alerta", f"{len(alerts)} de {n_est}", f"Más crítica: {worst['estacion']}, {worst['cond']}",
                    href="/aire", tip="kpi:alertas"),
         ]
         aire_pairs = pairs([
             ("PM2.5 medio, ahora", f"{now['pm25']:.1f} µg/m³ ({now['pm25'] / guide:.1f} veces la guía OMS)"),
-            ("Comuna más crítica", st_link("aire", worst["estacion"], f"{worst['estacion']}, {worst['cond']}")),
-            ("Comunas por condición", ", ".join(f"{c} {counts[c]}" for c in CONDICIONES if c in counts)),
+            (f"{ENT} más crítica", st_link("aire", worst["estacion"], f"{worst['estacion']}, {worst['cond']}")),
+            (f"{ENTS} por condición", ", ".join(f"{c} {counts[c]}" for c in CONDICIONES if c in counts)),
             ("Condición de la red (24 h)", net_cond),
         ])
         if alerts.empty:
-            alert_view = _msg("Sin alertas: ninguna comuna está en Alerta o peor.")
+            alert_view = _msg(f"Sin alertas: ninguna {ENT.lower()} está en Alerta o peor.")
         else:
             records = [(r["estacion"], [r["estacion"], r["cond"], num(r["pm25_24"], 0), num(r["pm10_24"], 0), str(int(r["aqi"]))])
                        for _, r in alerts.head(4).iterrows()]
-            alert_view = station_table(["Comuna", "Condición", "MP2,5 24 h", "MP10 24 h", "ICA"], records, None,
+            alert_view = station_table([ENT, "Condición", "MP2,5 24 h", "MP10 24 h", "ICA"], records, None,
                                        page="aire", tip_mode=True, link_page="aire")
 
     return (greeting(), desc, status, metrics,

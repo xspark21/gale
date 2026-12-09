@@ -2,6 +2,7 @@
 
     data/
       geo/        insumos geográficos estáticos (versionados)      comunas_chile.csv, comunas_chile.geojson
+      real/       salida de scripts/ingesta.py (SINCA + Open-Meteo)    observaciones.csv
       simulado/   salida de scripts/simulacion.py (se regenera)     datos_simulados.csv, importancia_variables.csv, metricas.json
       catalogo/   catálogos de configuración (versionados)          escenarios.json
       estado/     lo que la app escribe al funcionar (no se versiona)  estado.json, bitacora.json
@@ -31,3 +32,5 @@ ESCENARIOS_JSON = Path(os.environ.get("ESCENARIOS_PATH", CATALOGO / "escenarios.
 ESTADO = DATA / "estado"
 ESTADO_JSON = Path(os.environ.get("ESTADO_PATH", ESTADO / "estado.json"))
 BITACORA_JSON = Path(os.environ.get("BITACORA_PATH", ESTADO / "bitacora.json"))
+REAL = DATA / "real"
+OBS_REAL_CSV = REAL / "observaciones.csv"

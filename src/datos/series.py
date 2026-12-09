@@ -1,5 +1,12 @@
-"""Capa de datos: estaciones reales (columnas E) + comunas modeladas por IDW.
+"""Capa de datos. Dos modos (src/datos/fuente.py):
 
+REAL (por defecto): estaciones SINCA de data/real/observaciones.csv (scripts/ingesta.py) con meteorología de
+Open-Meteo. Solo existen las estaciones que miden PM2,5; no hay comunas inventadas ni IDW (eso viene después).
+Todas las páginas (Inicio, Hoy, Clima, Aire) leen de `current_data()`, así que ven exactamente los mismos datos.
+
+SIMULADO (TABLERO_MODO=simulado): lo de abajo, igual que antes.
+
+Estrategia de asignación de estaciones (solo simulado):
 Estrategia de asignación de estaciones:
 1. Se intenta respetar STATION_HINTS (comuna -> columna E), comparando
    nombres de forma tolerante a tildes y mayúsculas.
@@ -24,6 +31,7 @@ import numpy as np
 import pandas as pd
 import requests
 
+from src.datos import fuente
 from src.datos import viento as _wind
 from src.datos.geo import main_body
 from src.dominio.aqi import pm25_to_aqi
@@ -31,6 +39,11 @@ from src.dominio.stats import dew_point
 from src.paths import COMUNAS_CSV, DATOS_SIMULADOS_CSV
 
 CSV_PATH = DATOS_SIMULADOS_CSV  # rutas centralizadas en src/paths.py
+
+log = logging.getLogger("tablero.data")
+MODO = fuente.modo()
+REAL = MODO == "real"
+ENT, ENTS = ("Estación", "Estaciones") if REAL else ("Comuna", "Comunas")  # cómo llama la UI a cada punto del mapa
 
 _FALLBACK_COMUNAS = [
     ("Valparaíso", "Región de Valparaíso", -33.0472, -71.6127),
@@ -91,7 +104,6 @@ _EMPTY_COLS = ["timestamp", "estacion", "region", "lat", "lon",
                "rocio", "aqi", "has_station", "nearest_station", "nearest_km",
                "sim_col", "escala", "lat_offset"]
 
-HOURS = 48
 ALERT_AQI = 100
 
 CLIMA_ROWS = [
@@ -102,6 +114,70 @@ CLIMA_ROWS = [
     ("presion", "Presión", "hPa", 1),
     ("precip", "Precipitación", "mm", 1),
 ]
+
+
+# ---------------------------------------------------------------------------
+# Modo REAL: observaciones SINCA + Open-Meteo -> mismas columnas que producía la simulación
+# ---------------------------------------------------------------------------
+HOURS = 48
+STALE_H = 24   # una estación cuyo último PM2,5 es más viejo que esto (respecto de la más reciente) no se muestra
+_METEO = ["T", "RH", "ws", "wd", "pres", "precip"]
+_GASES = ["o3", "no2", "so2", "co"]   # SINCA los publica con otras unidades: por ahora no se muestran (quedan vacíos)
+
+
+def _real_key() -> str:
+    """Clave de caché del modo real: cambia cuando la ingesta reescribe el CSV (no cada hora en punto)."""
+    from src.paths import OBS_REAL_CSV
+    return str(OBS_REAL_CSV.stat().st_mtime_ns) if OBS_REAL_CSV.exists() else "sin-datos"
+
+
+def _normalizar_real(raw: pd.DataFrame) -> pd.DataFrame:
+    raw = raw.sort_values(["key", "hora"]).copy()
+    for c in ["pm10", "pm25", "u", "v", *_METEO]:
+        if c not in raw:
+            raw[c] = np.nan
+
+    # Solo estaciones con PM2,5 reciente, y cada serie termina en su última hora con PM2,5 (así «ahora» siempre tiene dato).
+    ult = raw.loc[raw["pm25"].notna()].groupby("key")["hora"].max()
+    if ult.empty:
+        raise RuntimeError("observaciones.csv no tiene ningún PM2,5. Vuelve a correr scripts.ingesta.")
+    vigentes = ult[ult >= ult.max() - pd.Timedelta(hours=STALE_H)]
+    if len(vigentes) < len(ult):
+        log.info("%d estaciones sin PM2,5 en las últimas %d h: no se muestran", len(ult) - len(vigentes), STALE_H)
+    fin = raw["key"].map(vigentes)
+    raw = raw[(raw["hora"] <= fin) & (raw["hora"] > fin - pd.Timedelta(hours=HOURS))]
+
+    # Nombre único por estación (es la llave que usan mapas, tablas y selector)
+    nombres = raw.drop_duplicates("key").set_index("key")["estacion"]
+    dup = nombres.duplicated(keep=False)
+    nombres = nombres.where(~dup, nombres + " (" + nombres.index.astype(str) + ")")
+    raw["estacion"] = raw["key"].map(nombres)
+
+    # Meteorología (Open-Meteo, modelo): si falta alguna hora se interpola dentro de la misma estación
+    raw["wd"] = raw["wd"].fillna(np.degrees(np.arctan2(-raw["u"], -raw["v"])) % 360)
+    raw[_METEO] = raw.groupby("key")[_METEO].transform(lambda x: x.interpolate(limit_direction="both"))
+
+    df = pd.DataFrame({
+        "timestamp": raw["hora"], "estacion": raw["estacion"], "region": raw["region"], "comuna": raw["comuna"],
+        "lat": raw["lat"], "lon": raw["lon"],
+        "temp": raw["T"], "humedad": raw["RH"], "viento": raw["ws"] * 3.6, "viento_dir": raw["wd"],
+        "precip": raw["precip"], "presion": raw["pres"],
+        "pm25": raw["pm25"].clip(lower=0), "pm10": raw["pm10"].clip(lower=0),
+    })
+    for g in _GASES:
+        df[g] = np.nan
+    df["rocio"] = dew_point(df["temp"], df["humedad"])
+    df["aqi"] = df["pm25"].map(lambda v: pm25_to_aqi(v) if pd.notna(v) else np.nan)
+    df["has_station"] = True
+    df["nearest_station"] = df["estacion"]
+    df["nearest_km"] = 0.0
+    df["sim_col"], df["escala"], df["lat_offset"] = "SINCA", 1.0, 0.0
+    return df.reset_index(drop=True)
+
+
+@lru_cache(maxsize=2)
+def _real_frame(key: str) -> pd.DataFrame:
+    return _normalizar_real(fuente.cargar_real())
 
 
 # ---------------------------------------------------------------------------
@@ -124,6 +200,9 @@ def haversine_km(lat1, lon1, lat2, lon2):
 
 
 def _load_catalog() -> pd.DataFrame:
+    if REAL:  # el «catálogo» son las estaciones que existen hoy
+        obs = _real_frame(_real_key())
+        return obs.drop_duplicates("estacion")[["estacion", "region", "lat", "lon", "comuna"]].reset_index(drop=True)
     if COMUNAS_CSV.exists():
         return pd.read_csv(COMUNAS_CSV)
     return pd.DataFrame(_FALLBACK_COMUNAS, columns=["estacion", "region", "lat", "lon"])
@@ -131,7 +210,11 @@ def _load_catalog() -> pd.DataFrame:
 
 CATALOG_DF = _load_catalog()
 REGIONES = sorted(CATALOG_DF["region"].unique().tolist())
-DEFAULT_REGION = "Región de Valparaíso" if "Región de Valparaíso" in REGIONES else REGIONES[0]
+if REAL:   # la vista pública (Hoy) es de la Región Metropolitana; si no hay, la región con más estaciones
+    _rm = [r for r in REGIONES if "metropolitana" in _normalize_name(r)]
+    DEFAULT_REGION = _rm[0] if _rm else CATALOG_DF["region"].value_counts().idxmax()
+else:
+    DEFAULT_REGION = "Región de Valparaíso" if "Región de Valparaíso" in REGIONES else REGIONES[0]
 
 
 # ---------------------------------------------------------------------------
@@ -151,6 +234,8 @@ def _available_e_columns() -> list[str]:
 
 def _build_station_map() -> dict[str, str]:
     """Comuna (nombre exacto del catálogo) -> columna E."""
+    if REAL:
+        return {n: n for n in CATALOG_DF["estacion"]}
     e_cols = _available_e_columns()
     if not e_cols:
         return {}
@@ -227,7 +312,6 @@ def _empty_df() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # PC de cómputo:        python data_server.py                       (calcula y sirve /api/...)
 # PC de visualización:  TC_DATA_SOURCE=remote TC_DATA_URL=http://IP:8100 python main.py
-log = logging.getLogger("tablero.data")
 DATA_SOURCE = os.getenv("TC_DATA_SOURCE", "local").strip().lower()      # local | remote
 DATA_URL = os.getenv("TC_DATA_URL", "http://127.0.0.1:8100").rstrip("/")
 REMOTE_TIMEOUT = float(os.getenv("TC_REMOTE_TIMEOUT", "8"))           # s por petición de datos
@@ -238,7 +322,9 @@ _remote = {"key": None, "checked": 0.0, "down_until": 0.0}
 
 
 def local_key() -> str:
-    """Clave horaria según el reloj de este equipo. Las series se anclan a la hora en punto: solo cambian cada hora."""
+    """Clave de caché de los datos. Simulado: la hora en punto (las series se anclan a ella). Real: la última ingesta."""
+    if REAL:
+        return _real_key()
     return datetime.now().replace(minute=0, second=0, microsecond=0).isoformat()
 
 
@@ -273,10 +359,11 @@ def data_key() -> str:
 
 def data_source_label() -> str:
     """Texto corto para el navbar."""
+    base = "SINCA (preliminar) · meteorología Open-Meteo" if REAL else "Datos simulados"
     if DATA_SOURCE != "remote":
-        return "Datos simulados"
+        return base
     host = DATA_URL.split("://", 1)[-1]
-    return f"Datos simulados · remoto {host}" + (" (sin conexión: cálculo local)" if _remote_down() else "")
+    return f"{base} · remoto {host}" + (" (sin conexión: cálculo local)" if _remote_down() else "")
 
 
 # Transporte DataFrame <-> JSON (lo usan data_server.py y el cliente remoto; mismo formato en ambos lados).
@@ -302,6 +389,10 @@ def df_from_payload(text: str) -> pd.DataFrame:
 @lru_cache(maxsize=2 * len(REGIONES) + 2)
 def compute_region(minute_key: str, region: str = DEFAULT_REGION) -> pd.DataFrame:
     """Simula y modela (IDW) los datos de una región. Es la parte cara: en modo remoto solo corre en el PC de cómputo."""
+    if REAL:   # nada que simular ni modelar: se entregan las estaciones de la región tal como se midieron
+        obs = _real_frame(minute_key)
+        sub = obs[obs["region"] == region]
+        return (sub if not sub.empty else obs[obs["region"] == DEFAULT_REGION]).reset_index(drop=True)
     now = datetime.fromisoformat(minute_key).replace(minute=0, second=0, microsecond=0)
     raw = pd.read_csv(CSV_PATH).tail(HOURS).copy()
     times = pd.date_range(end=now, periods=len(raw), freq="h")
@@ -540,7 +631,9 @@ def current_data(region: str = DEFAULT_REGION) -> pd.DataFrame:
 def latest_rows(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty or "timestamp" not in df.columns:
         return df
-    return df[df["timestamp"] == df["timestamp"].max()]
+    # la última fila de cada estación (no solo las de la hora global más reciente: en datos reales una estación
+    # puede ir una hora atrás y desaparecería del mapa y las tablas, pero no de su propia serie)
+    return df.loc[df.groupby("estacion", sort=False)["timestamp"].idxmax()]
 
 
 def last_hours(df: pd.DataFrame, hours: int = 24) -> pd.DataFrame:

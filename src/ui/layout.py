@@ -76,7 +76,7 @@ def navbar() -> html.Header:
     ]
     return html.Header(className="navbar", children=[
         html.Div(className="nav-left", children=[
-            dcc.Link("Red de monitoreo", href="/hoy", className="brand"),
+            dcc.Link("Red de monitoreo", href="/", className="brand"),
             html.Nav(links, className="nav-links", **{"aria-label": "Navegación principal"}),
         ]),
         html.Div(className="nav-right", children=[

@@ -836,12 +836,13 @@ def comp_hero_usual(clas: Clasificacion, p: Pronostico, etiqueta: str, perfil: s
         className=f"bl-hero {_c(cond)}",
     )
 
-def comp_zonas_actividad_usual(cond: str, p: Pronostico) -> "html.Section":
-    from src.boletin.mapa_estaciones import resolver_estaciones
-
-    estaciones = sorted(resolver_estaciones(p.pm10, p.pm25), key=lambda x: x["icap"])
-    mejores = [e["comuna"] for e in estaciones[:3]]
-    comunas_txt = ", ".join(mejores)
+def comp_zonas_actividad_usual(cond: str, p: Pronostico, comunas_limpias: list[str] | None = None) -> "html.Section":
+    if comunas_limpias is None:
+        from src.boletin.mapa_estaciones import resolver_estaciones
+        estaciones = sorted(resolver_estaciones(p.pm10, p.pm25), key=lambda x: x["icap"])
+        comunas_limpias = [e["comuna"] for e in estaciones[:3]]
+    mejores = comunas_limpias
+    comunas_txt = ", ".join(mejores) or "sin estaciones con datos"
     calor = p.meteo.t_max >= 28
 
     if cond in ("Bueno", "Regular"):
@@ -852,7 +853,7 @@ def comp_zonas_actividad_usual(cond: str, p: Pronostico) -> "html.Section":
         run_w = f"{comunas_txt} · Circuitos interiores sin tráfico"
         run_t = "Trote normal en parque." if cond == "Bueno" else "Ritmo suave lejos de avenidas."
     elif cond == "Alerta":
-        trek_w = f"{mejores[0]} (cota media) · Precordillera ventilada"
+        trek_w = f"{mejores[0] if mejores else 'Zona alta'} (cota media) · Precordillera ventilada"
         trek_t = "Elige una ruta corta y sin pendiente fuerte."
         walk_w = f"{comunas_txt} · Plazas arboladas de barrio"
         walk_t = "Caminata breve fuera de horas punta."
@@ -994,6 +995,9 @@ def construir_vista(
     hoy: date | None = None,
     ahora: datetime | None = None,
     modo: str = "tecnico",
+    incluir_mapa: bool = True,
+    comunas_limpias: list[str] | None = None,
+    mapa_personalizado=None,           # ← NUEVO
 ):
     hoy = hoy or hoy_local()
     vacio = html.Div()
@@ -1022,13 +1026,18 @@ def construir_vista(
                     className="us-col-main",
                     children=[
                         comp_hero_usual(clas, pron, etiqueta, perfil),
-                        comp_zonas_actividad_usual(c, pron),
-                        html.Details(
-                            [
-                                html.Summary("Mapa de estaciones por comuna"),
-                                html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), className="bl-embed"),
-                            ],
-                            className="us-disclosure",
+                        comp_zonas_actividad_usual(c, pron, comunas_limpias),
+                        mapa_personalizado if mapa_personalizado is not None else (
+                            html.Details(
+                                [
+                                    html.Summary("Mapa de estaciones por comuna"),
+                                    mapa_personalizado if mapa_personalizado is not None else (
+                                        html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), className="bl-embed")
+                                        if incluir_mapa else None
+                                    ),
+                                ],
+                                className="us-disclosure",
+                            ) if incluir_mapa else None
                         ),
                     ],
                 ),
@@ -1077,12 +1086,12 @@ def construir_vista(
             [
                 comp_hero(clas, pron, etiqueta, perfil),
                 html.Div(cols, className="bl-grid"),
-                html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), className="bl-embed"),
+                html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), className="bl-embed")
+                if incluir_mapa else None,
             ],
             className="bl-body",
         )
     return comp_vigencia(est, hoy, ahora, modo), comp_tarjetas_dias(est, i, modo), cuerpo
-
 
 # =====================================================================================
 # 6. APLICACIÓN

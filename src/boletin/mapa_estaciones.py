@@ -73,8 +73,43 @@ def _normalizar_clave(texto: str) -> str:
     return "".join(ch for ch in (texto or "").lower().strip() if ch.isalnum())
 
 
+def _estaciones_reales() -> list[dict]:
+    """Estaciones SINCA de la región de «Hoy» con su promedio de 24 h: los mismos datos y la misma regla GEC que
+    Inicio, Clima y Aire (src/datos/series.py + src/boletin/gec.py). Solo las que existen; nada se estima."""
+    from src.boletin.gec import clasificar, condiciones_24h
+    from src.datos.series import DEFAULT_REGION, current_data, latest_rows
+
+    p = _proto()
+    df = current_data(DEFAULT_REGION)
+    g24 = condiciones_24h(df)
+    out = []
+    for _, r in latest_rows(df).iterrows():
+        if r["estacion"] not in g24.index:
+            continue
+        m = g24.loc[r["estacion"]]
+        pm25, pm10 = float(m["pm25"]), float(m["pm10"])
+        _, cond, det = clasificar(pm10, pm25)
+        color, texto_color, emoji, _ = p.ESTILO[cond]
+        out.append({
+            "id": str(r["estacion"]), "nombre": str(r["estacion"]), "comuna": str(r["comuna"]),
+            "lat": float(r["lat"]), "lon": float(r["lon"]),
+            "pm25": round(pm25, 1) if pm25 == pm25 else None, "pm10": round(pm10, 1) if pm10 == pm10 else None,
+            # el ICAP se calcula con el contaminante que la estación sí mide
+            "icap": calcular_icap(0.0 if pm10 != pm10 else pm10, 0.0 if pm25 != pm25 else pm25),
+            "condicion": cond, "determinante": det, "color": color, "texto_color": texto_color, "emoji": emoji,
+            "origen": "medición",
+        })
+    return out
+
+
 def resolver_estaciones(pm10_base: float, pm25_base: float, estaciones_payload: list[dict] | None = None) -> list[dict]:
-    """Cada estación con sus concentraciones, ICAP, condición y color."""
+    """Cada estación con sus concentraciones, ICAP, condición y color.
+
+    Modo real: las estaciones medidas (los argumentos de pronóstico no se usan). Simulado: las 10 estaciones fijas
+    de la RM, estimadas como factor × pronóstico."""
+    from src.datos.series import REAL
+    if REAL:
+        return _estaciones_reales()
     p = _proto()
     por_clave = {}
     for item in (estaciones_payload or []):
@@ -236,7 +271,7 @@ def figura_mapa(datos: list[dict]):
                 "Comuna: %{customdata[1]}<br>"
                 "Condición: <b>%{customdata[2]}</b> · ICAP %{customdata[3]}<br>"
                 "MP2,5 (24 h): %{customdata[4]} µg/m³<br>"
-                "MP10 (24 h): %{customdata[5]} µg/m³<br>"
+                "MP10 (24 h): %{customdata[5]} µg/m³ (– si no lo mide)<br>"
                 "Determina: %{customdata[6]} (%{customdata[7]})"
                 "<extra></extra>"
             ),
@@ -321,8 +356,8 @@ def _comp_mapa(pm10_base: float, pm25_base: float, estaciones_payload: list[dict
                 style=celda,
             ),
             html.Td(str(d["icap"]), style={**celda, "textAlign": "right", "fontWeight": "700"}),
-            html.Td(f"{d['pm25']:g}", style={**celda, "textAlign": "right"}),
-            html.Td(f"{d['pm10']:g}", style={**celda, "textAlign": "right"}),
+            html.Td("–" if d["pm25"] is None else f"{d['pm25']:g}", style={**celda, "textAlign": "right"}),
+            html.Td("–" if d["pm10"] is None else f"{d['pm10']:g}", style={**celda, "textAlign": "right"}),
             html.Td(d["determinante"], style=celda),
         ]))
     cab = html.Tr(
@@ -340,7 +375,10 @@ def _comp_mapa(pm10_base: float, pm25_base: float, estaciones_payload: list[dict
         ]
     )
 
-    nota = "Valores estimados desde el pronóstico regional. " if hay_estimadas else ""
+    nota = "Valores estimados desde el pronóstico regional. " if hay_estimadas else (
+        "Promedio de 24 h de cada estación SINCA (datos preliminares). Solo se muestran estaciones con medición. " if datos else "")
+    if not datos:
+        nota = "No hay estaciones con datos recientes en esta región. "
     return html.Div(
         className="us-map-card",
         children=[

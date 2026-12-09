@@ -26,7 +26,7 @@ def _nivel(valor: float, contaminante: str) -> int:
 
 
 def clasificar(pm10: float, pm25: float):
-    """(nivel 0-4, condición, contaminante determinante). No exige PM10 >= PM2,5: los datos simulados pueden no cumplirlo."""
+    """(nivel 0-4, condición, contaminante determinante). Tolera NaN (contaminante no medido) y no exige PM10 >= PM2,5."""
     n10, n25 = _nivel(pm10, "pm10"), _nivel(pm25, "pm25")
     det = "MP2,5 y MP10" if (n10 == n25 and n25 > 0) else ("MP10" if n10 > n25 else "MP2,5")
     n = max(n10, n25)
@@ -40,7 +40,8 @@ def color(cond: str) -> str:
 def condiciones_24h(df: pd.DataFrame) -> pd.DataFrame:
     """Índice `estacion`; columnas pm10, pm25 (promedio de las últimas 24 mediciones), nivel, cond, det."""
     w = df.sort_values("timestamp").groupby("estacion").tail(24)
-    m = w.groupby("estacion")[["pm10", "pm25"]].mean().dropna()
+    # una estación que mide solo MP2,5 (o solo MP10) se clasifica con lo que tiene; el que falta cuenta como nivel 0
+    m = w.groupby("estacion")[["pm10", "pm25"]].mean().dropna(how="all")
     res = [clasificar(a, b) for a, b in zip(m["pm10"], m["pm25"])]
     m["nivel"] = [r[0] for r in res]
     m["cond"] = [r[1] for r in res]

@@ -15,11 +15,11 @@ def dew_point(temp, rh):
 def summarize(s: pd.Series, hours: int = 24, trend_hours: int = 6) -> dict:
     """Valor actual, variación horaria y estadísticos de la ventana de `hours` horas."""
     w = s.iloc[-hours:]
-    t = s.iloc[-trend_hours:]
-    slope = float(np.polyfit(np.arange(len(t)), t.to_numpy(dtype=float), 1)[0])
+    t = s.iloc[-trend_hours:].dropna()   # los datos reales pueden traer huecos
+    slope = float(np.polyfit(np.arange(len(t)), t.to_numpy(dtype=float), 1)[0]) if len(t) >= 2 else float("nan")
     return {
         "actual": float(s.iloc[-1]),
-        "delta": float(s.iloc[-1] - s.iloc[-2]),
+        "delta": float(s.iloc[-1] - s.iloc[-2]) if len(s) >= 2 else float("nan"),
         "min": float(w.min()),
         "max": float(w.max()),
         "mean": float(w.mean()),

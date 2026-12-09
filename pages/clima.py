@@ -19,6 +19,9 @@ from dash import (
 from src.datos.series import (
     CLIMA_ROWS,
     DEFAULT_REGION,
+    ENT,
+    ENTS,
+    REAL,
     # current_country,  # PAIS-OFF
     current_data,
     current_wind,
@@ -42,7 +45,13 @@ dash.register_page(__name__, path="/clima", name="Clima", title="Red de monitore
 
 EMPTY = html.P("Sin datos para esta región.", className="empty")
 
-MAP_HELP = ("Cada punto es una comuna: los más grandes tienen estación (serie simulada del CSV) y los chicos se estiman "
+MAP_HELP = (
+    "Cada punto es una estación de monitoreo SINCA (solo las que miden PM2,5). Como SINCA no publica meteorología en "
+    "este endpoint, temperatura, humedad, viento, presión y lluvia son del modelo Open-Meteo en la ubicación de la estación "
+    "(no son sensores de la estación). Las flechas son viento de Open-Meteo (modelo global de 9 a 25 km, una flecha por "
+    "celda de ~22 km); si no hay conexión no se dibujan. Al expandir el panel aparecen las estadísticas y la serie de las "
+    "últimas horas."
+) if REAL else ("Cada punto es una comuna: los más grandes tienen estación (serie simulada del CSV) y los chicos se estiman "
             "por IDW desde las estaciones de la región. El color es la temperatura (simulada) de cada comuna. Las flechas "
             "son viento real de Open-Meteo (modelo global de 9 a 25 km, una flecha por celda de ~22 km), independiente de "
             "los datos simulados; si no hay conexión no se dibujan. Al expandir el panel aparecen las estadísticas y la "
@@ -85,7 +94,7 @@ layout = html.Div(
         html.Div(className="view split", children=[
             html.Div(className="col", children=[
                 panel(
-                    "Mapa de comunas",
+                    f"Mapa de {ENTS.lower()}",
                     [
                         fill("clima-map"),
                         html.Div([
@@ -100,7 +109,8 @@ layout = html.Div(
                             ], className="map-overlay map-overlay-br"),
                         ], className="map-overlay-layer"),
                     ],
-                    sub="Color: temperatura simulada. Flechas: viento real (Open-Meteo)",
+                    sub="Color: temperatura (Open-Meteo). Flechas: viento (Open-Meteo)" if REAL
+                    else "Color: temperatura simulada. Flechas: viento real (Open-Meteo)",
                     help_text=MAP_HELP,
                     # PAIS-OFF: botones de nivel
                     # actions=[
@@ -110,7 +120,7 @@ layout = html.Div(
                     cls="grow",
                 ),
                 panel(
-                    "Comunas de la red",
+                    f"{ENTS} de la red",
                     html.Div(id="clima-network", className="net-body"),
                     sub="Última medición, ordenada por temperatura",
                 ),
@@ -134,7 +144,7 @@ layout = html.Div(
                 panel(
                     "Últimas 48 h",
                     fill("clima-series"),
-                    sub="Línea sólida: comuna seleccionada. Punteada: promedio de la red",
+                    sub=f"Línea sólida: {ENT.lower()} seleccionada. Punteada: promedio de la red",
                     cls="grow",
                 ),
             ]),
@@ -290,7 +300,7 @@ def update_clima(_, station, region, focus, theme, relayout):
 
     head = [
         html.Div([
-            html.P("Comuna seleccionada", className="bl-kicker"),
+            html.P(f"{ENT} seleccionada", className="bl-kicker"),
             html.H2(station, className="us-section-title", style={"fontSize": "1.35rem"}),
             html.P(
                 f"{_coord(row['lat'])}, {_coord(row['lon'])} · {row['timestamp']:%d-%m-%Y %H:%M} · Vista {region}",
@@ -302,7 +312,7 @@ def update_clima(_, station, region, focus, theme, relayout):
              "en el resto, 1 h. Tend. 6 h* es la pendiente de las últimas 6 h: en ciclos "
              "diarios refleja el sol, no una anomalía; no es una predicción. "
              "Precipitación se muestra como acumulado, horas con lluvia e intensidad máxima. "
-             f"Acumulado de esta comuna en 24 h: {lluvia_mm:.1f} mm ({wet} h con lluvia).")
+             f"Acumulado de esta {ENT.lower()} en 24 h: {lluvia_mm:.1f} mm ({wet} h con lluvia).")
 
     ordered = latest.sort_values("temp", ascending=False)
     records = [(r["estacion"], [r["estacion"], num(r["temp"]), num(r["humedad"], 0),
@@ -315,7 +325,7 @@ def update_clima(_, station, region, focus, theme, relayout):
              num(mean["presion"]), num(rain.mean())],
             ["Desv. est. (todas)", num(std["temp"]), num(std["humedad"], 0), num(std["viento"]),
              num(std["presion"]), num(rain.std(ddof=1))]]
-    network = station_table(["Comuna", "Temp. °C", "Hum. %", "Viento km/h", "Presión hPa", "Lluvia 24 h mm"],
+    network = station_table([ENT, "Temp. °C", "Hum. %", "Viento km/h", "Presión hPa", "Lluvia 24 h mm"],
                             records, station, foot, "clima")
 
     # Viento real (Open-Meteo): bajo demanda, 1 petición por región y hora; None si no hay red o TC_WIND=off

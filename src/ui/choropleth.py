@@ -73,9 +73,13 @@ def _load() -> tuple:
     return tuple(out)
 
 
+def _f0(v) -> str:
+    return "–" if v != v else f"{v:.0f}"   # NaN: la estación no mide ese contaminante
+
+
 def _hover(name, g, aqi, est_from=None) -> str:
     t = (
-        f"<b>{name}</b><br>{g['cond']} · MP2,5 {g['pm25']:.0f} · MP10 {g['pm10']:.0f} µg/m³ (24 h)"
+        f"<b>{name}</b><br>{g['cond']} · MP2,5 {_f0(g['pm25'])} · MP10 {_f0(g['pm10'])} µg/m³ (24 h)"
         f"<br>Determina: {g['det']} · ICA {int(round(aqi))}"
     )
     if est_from:
@@ -124,11 +128,19 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
         log.warning("choropleth_figure: sin estaciones con condición GEC (region=%s)", region)
         return fig
 
-    info = {_norm(r["estacion"]): r for _, r in st.iterrows()}
     allf = _load()
-    feats = [f for f in allf if f["region"] == _norm(region or "")] or [f for f in allf if f["key"] in info]
-    # Excluye polígonos insulares oceánicos para mantener foco continental limpio
-    feats = [f for f in feats if f["clon"] > -75.5] or feats
+    # Datos reales (columna `comuna`): se pintan solo las comunas que TIENEN estación (la de peor condición si hay
+    # varias) y no se rellena el resto con la más cercana: eso sería una estimación, y se hará aparte.
+    por_comuna = "comuna" in st.columns
+    if por_comuna:
+        peor = st.assign(_n=st["estacion"].map(cond24["nivel"])).sort_values("_n", kind="stable")
+        info = {_norm(r["comuna"]): r for _, r in peor.iterrows()}   # el último (mayor nivel) pisa a los anteriores
+        feats = [f for f in allf if f["key"] in info]
+    else:
+        info = {_norm(r["estacion"]): r for _, r in st.iterrows()}
+        feats = [f for f in allf if f["region"] == _norm(region or "")] or [f for f in allf if f["key"] in info]
+        # Excluye polígonos insulares oceánicos para mantener foco continental limpio
+        feats = [f for f in feats if f["clon"] > -75.5] or feats
 
     st_cont = st[st["lon"] > -75.5].reset_index(drop=True)
     st_ref = st_cont if not st_cont.empty else st
@@ -179,7 +191,8 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
         lat=la,
         lon=lo,
         mode="markers",
-        marker={"size": 5.5, "color": "#ffffff"},
+        marker={"size": 7 if por_comuna else 5.5,
+                "color": [gec.color(cond24.loc[e, "cond"]) for e in st_ref["estacion"]] if por_comuna else "#ffffff"},
         hovertext=[_hover(r["estacion"], cond24.loc[r["estacion"]], r["aqi"]) for _, r in st_ref.iterrows()],
         hoverinfo="text",
         customdata=st_ref["estacion"].tolist(),

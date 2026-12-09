@@ -1,4 +1,4 @@
-"""Aire: mapa de la condición GEC por comuna (con estación o modelada por IDW) y estadísticos de la seleccionada."""
+"""Aire: mapa de la condición GEC por estación (real) o por comuna (simulado, con IDW) y estadísticos de la seleccionada."""
 from __future__ import annotations
 
 import dash
@@ -20,6 +20,9 @@ from src.boletin.gec import color as gec_color
 from src.datos.series import (
     ALERT_AQI,
     DEFAULT_REGION,
+    ENT,
+    ENTS,
+    REAL,
     current_data,
     default_station_for,
     latest_rows,
@@ -51,7 +54,11 @@ ICA_HELP = ("Riesgo respiratorio ahora mismo, según la escala EPA calculada con
             "151–200: toda la población debería reducir actividad al aire libre. "
             "Sobre 200: evita salir si puedes.")
 
-MODEL_HELP = ("Cada comuna se colorea con su condición GEC (promedio de 24 h de MP2,5 y MP10). Las comunas con estación "
+MODEL_HELP = (
+    "Cada punto es una estación de monitoreo SINCA (Ministerio del Medio Ambiente), coloreada con su condición GEC "
+    "(promedio de 24 h de MP2,5 y MP10; si la estación mide solo uno, se usa ese). Los datos son preliminares, sin validar. "
+    "Solo se muestran estaciones con PM2,5 en las últimas 24 h; no se estima nada para comunas sin estación."
+) if REAL else ("Cada comuna se colorea con su condición GEC (promedio de 24 h de MP2,5 y MP10). Las comunas con estación "
               "usan su serie simulada del CSV; las demás se estiman por IDW desde las estaciones de la región, corrigiendo "
               "por viento (dispersa) y lluvia (lava la atmósfera). La columna 'Fuente' de la tabla indica de cuál de los "
               "dos casos viene cada dato.")
@@ -78,14 +85,14 @@ layout = html.Div(
         html.Div(className="view split", children=[
             html.Div(className="col", children=[
                 panel(
-                    "Mapa de comunas",
+                    f"Mapa de {ENTS.lower()}",
                     [fill("aire-map"), legend()],
-                    sub="Color: condición GEC (promedio 24 h). Punto: comuna",
+                    sub=f"Color: condición GEC (promedio 24 h). Punto: {ENT.lower()}",
                     help_text=MODEL_HELP,
                     cls="grow",
                 ),
                 panel(
-                    "Comunas de la red",
+                    f"{ENTS} de la red",
                     html.Div(id="aire-network", className="net-body"),
                     sub="Ordenada por condición GEC y MP2,5 (24 h)",
                     actions=[
@@ -245,7 +252,7 @@ def update_aire(_, station, region, focus, theme, view, modo):
         ),
     ]
 
-    src = "serie de la estación (simulada)" if measured else f"modelado por IDW desde {row['nearest_station']}"
+    src = "medición SINCA preliminar" if REAL else "serie de la estación (simulada)" if measured else f"modelado por IDW desde {row['nearest_station']}"
     if usual:
         stats = (
             hechos(interp.resumen_estacion(cond, g["pm25"]))
@@ -259,12 +266,12 @@ def update_aire(_, station, region, focus, theme, view, modo):
         )
     else:
         stats = aire_stats(series, ALERT_AQI)
-        ratio = row["pm25"] / row["pm10"] if row["pm10"] else 0.0
+        ratio = row["pm25"] / row["pm10"] if row["pm10"] == row["pm10"] and row["pm10"] else float("nan")
         notes = dual(
             f"Ventana de 24 h. Dato {src}. Condición Plan GEC 2026: promedio 24 h de MP2,5 y MP10.",
             f"Condición Plan GEC 2026: promedio 24 h de MP2,5 y MP10. ICA (escala EPA sobre PM2,5) de referencia: "
             f"alerta técnica sobre {ALERT_AQI}. Mín., máx., media, mediana y P95 de 24 h; horas sobre guía OMS 2021. "
-            f"Relación MP2,5/MP10 actual: {ratio:.2f}. Dato {src}. Fuentes: EPA y OMS.",
+            f"Relación MP2,5/MP10 actual: {num(ratio, 2)}. Dato {src}. Fuentes: EPA y OMS.",
         )
 
     if view == "calor":
@@ -282,9 +289,10 @@ def update_aire(_, station, region, focus, theme, view, modo):
                 for _, r in tab.iterrows()
             ]
             foot = [["Promedio", interp.NOMBRES[gec_cond_media(tab)], interp.cig_corto(tab["pm25_24"].mean())]]
-            network = station_table(["Comuna", "Aire hoy", "Equivale a"], records, station, foot, "aire",
+            network = station_table([ENT, "Aire hoy", "Equivale a"], records, station, foot, "aire",
                                     tip_mode=True, link_page="clima")
         else:
+            gases = tab["o3"].notna().any() or tab["no2"].notna().any()   # en modo real aún no se publican
             records = [
                 (
                     r["estacion"],
@@ -294,9 +302,8 @@ def update_aire(_, station, region, focus, theme, view, modo):
                         num(r["pm25_24"], 0),
                         num(r["pm10_24"], 0),
                         str(int(r["aqi"])),
-                        num(r["o3"], 0),
-                        num(r["no2"]),
-                        "Estación" if r["has_station"] else f"Modelado ({r['nearest_km']:.0f} km)",
+                        *([num(r["o3"], 0), num(r["no2"])] if gases else []),
+                        "SINCA" if REAL else "Estación" if r["has_station"] else f"Modelado ({r['nearest_km']:.0f} km)",
                         dn(r["pm25_24"]),
                         dn(r["aqi"]),
                     ],
@@ -307,15 +314,17 @@ def update_aire(_, station, region, focus, theme, view, modo):
             st_only = tab[tab["has_station"]]
             base = st_only if not st_only.empty else tab
             mean, std = base[cols].mean(), base[cols].std(ddof=1)
-            sufijo = " (con estación)" if not st_only.empty else ""
+            sufijo = " (con estación)" if (not st_only.empty and not REAL) else ""
+            g_mean = [num(mean["o3"], 0), num(mean["no2"])] if gases else []
+            g_std = [num(std["o3"], 0), num(std["no2"])] if gases else []
             foot = [
                 ["Media" + sufijo, "", num(mean["pm25_24"], 0), num(mean["pm10_24"], 0), num(mean["aqi"], 0),
-                 num(mean["o3"], 0), num(mean["no2"]), "", "", ""],
+                 *g_mean, "", "", ""],
                 ["DE" + sufijo, "", num(std["pm25_24"], 0), num(std["pm10_24"], 0), num(std["aqi"], 0),
-                 num(std["o3"], 0), num(std["no2"]), "", "", ""],
+                 *g_std, "", "", ""],
             ]
             network = station_table(
-                ["Comuna", "Condición", "MP2,5", "MP10", "ICA", "O₃", "NO₂", "Fuente",
+                [ENT, "Condición", "MP2,5", "MP10", "ICA", *(["O₃", "NO₂"] if gases else []), "Fuente",
                  ("MP2,5 exacto", "tech"), ("ICA exacto", "tech")],
                 records,
                 station,
