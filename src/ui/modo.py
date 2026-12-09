@@ -105,22 +105,35 @@ def registrar(app):
         Output("btn-modo-tecnico", "className"),
         Output("btn-modo-usual", "aria-pressed"),
         Output("btn-modo-tecnico", "aria-pressed"),
+        Output("detail-toggle", "className"),      # NUEVO: Sincroniza el botón Detalle
         Input("btn-modo-usual", "n_clicks"),
         Input("btn-modo-tecnico", "n_clicks"),
+        Input("detail-toggle", "n_clicks"),        # NUEVO: Escucha el botón Detalle
         State("modo", "data"),
     )
-    def _sincronizar(_n_usual, _n_tec, guardado):
+    def _sincronizar(_n_usual, _n_tec, _n_detail, guardado):
         trig = ctx.triggered_id
         if trig == "btn-modo-usual":
             elegido = "usual"
         elif trig == "btn-modo-tecnico":
             elegido = "tecnico"
+        elif trig == "detail-toggle":
+            # Si presiona "Detalle", alterna entre técnico y usual
+            elegido = "usual" if normalizar(guardado) == "tecnico" else "tecnico"
         else:
-            elegido = normalizar(guardado)  # al cargar la página restaura lo guardado en la sesión
+            elegido = normalizar(guardado)
 
         cls_u, cls_t, aria_u, aria_t = _clases_y_aria(elegido)
-        out_modo = elegido if trig in ("btn-modo-usual", "btn-modo-tecnico") else (elegido if guardado != elegido else no_update)
-        return out_modo, cls_u, cls_t, aria_u, aria_t
+        
+        # Sincroniza el botón Detalle visualmente
+        cls_detail = "detail-toggle is-active" if elegido == "tecnico" else "detail-toggle"
+
+        if trig in ("btn-modo-usual", "btn-modo-tecnico", "detail-toggle"):
+            out_modo = elegido
+        else:
+            out_modo = elegido if guardado != elegido else no_update
+
+        return out_modo, cls_u, cls_t, aria_u, aria_t, cls_detail
 
     app.clientside_callback(
         "function(m){var v=(m==='tecnico')?'tecnico':'usual';document.documentElement.dataset.modo=v;return v;}",
@@ -128,7 +141,6 @@ def registrar(app):
         Input("modo", "data"),
     )
     return app
-
 
 def hechos(items: list[tuple[str, str, str]]) -> html.Div:
     """Renderiza pares (etiqueta, valor, detalle) en una grilla editorial limpia de 2 columnas."""

@@ -117,3 +117,8 @@ body:has(.panel.is-expanded) { overflow: hidden; }
   .panel-sub { white-space: normal; }
   .data th, .data td { padding: 8px 10px; }
 }
+.detail-toggle.is-active {
+    background-color: var(--accent, #2e9e5b); /* O el color de tu tema */
+    color: white;
+    border-color: var(--accent, #2e9e5b);
+}

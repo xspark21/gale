@@ -16,15 +16,16 @@ from functools import lru_cache
 import pandas as pd
 from dash import html
 
+from src.boletin.gec import condiciones_24h
 from src.datos.series import (
     ALERT_AQI,
     CLIMA_ROWS,
     ENT,
     ENTS,
     IDW_POWER,
-    REAL,
     RAIN_DECAY,
     RAIN_REF_MM,
+    REAL,
     WIND_DECAY,
     WIND_REF_KMH,
     current_data,
@@ -32,7 +33,6 @@ from src.datos.series import (
     latest_rows,
     rain_24h,
 )
-from src.boletin.gec import condiciones_24h
 from src.dominio.aqi import AQI_LEVELS, POLLUTANTS, aqi_category, pm25_breakpoint
 from src.dominio.stats import summarize
 from src.ui.components import num, signed

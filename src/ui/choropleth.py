@@ -77,14 +77,14 @@ def _f0(v) -> str:
     return "–" if v != v else f"{v:.0f}"   # NaN: la estación no mide ese contaminante
 
 
-def _hover(name, g, aqi, est_from=None) -> str:
-    t = (
-        f"<b>{name}</b><br>{g['cond']} · MP2,5 {_f0(g['pm25'])} · MP10 {_f0(g['pm10'])} µg/m³ (24 h)"
-        f"<br>Determina: {g['det']} · ICA {int(round(aqi))}"
-    )
-    if est_from:
-        t += f"<br><i>Valor de la estación más cercana: {est_from}</i>"
-    return t
+#def _hover(name, g, aqi, est_from=None) -> str:
+#    t = (
+#        f"<b>{name}</b><br>{g['cond']} · MP2,5 {_f0(g['pm25'])} · MP10 {_f0(g['pm10'])} µg/m³ (24 h)"
+#        f"<br>Determina: {g['det']} · ICA {int(round(aqi))}"
+#    )
+#    if est_from:
+#        t += f"<br><i>Valor de la estación más cercana: {est_from}</i>"
+#    return t
 
 
 def _view(st, station, focus, region: str | None = None):
@@ -156,7 +156,7 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
         g = cond24.loc[r["estacion"]]
         ids.append(f["key"])
         z.append(int(g["nivel"]))
-        hov.append(_hover(f["name"], g, r["aqi"], src))
+        #hov.append(_hover(f["name"], g, r["aqi"], src))
         cd.append(r["estacion"])
 
     n = len(gec.CONDICIONES)
@@ -193,7 +193,7 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
         mode="markers",
         marker={"size": 7 if por_comuna else 5.5,
                 "color": [gec.color(cond24.loc[e, "cond"]) for e in st_ref["estacion"]] if por_comuna else "#ffffff"},
-        hovertext=[_hover(r["estacion"], cond24.loc[r["estacion"]], r["aqi"]) for _, r in st_ref.iterrows()],
+        #hovertext=[_hover(r["estacion"], cond24.loc[r["estacion"]], r["aqi"]) for _, r in st_ref.iterrows()],
         hoverinfo="text",
         customdata=st_ref["estacion"].tolist(),
         showlegend=False,
@@ -211,7 +211,7 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
             text=[f"{station} · {g['cond']}"],
             textposition="top center",
             textfont={"size": 12, "color": "#edf1eb" if dark else "#1c221a"},
-            hovertext=[_hover(station, g, r["aqi"])],
+            #hovertext=[_hover(station, g, r["aqi"])],
             hoverinfo="text",
             customdata=[station],
             showlegend=False,

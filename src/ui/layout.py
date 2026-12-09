@@ -91,7 +91,7 @@ def navbar() -> html.Header:
                 className="nav-region-dd",
             ),
             html.Button("Detalle", id="detail-toggle", className="detail-toggle", n_clicks=0, type="button",
-                        title="Mostrar u ocultar el detalle técnico (también: mantén Shift)"),
+                        title="Mostrar u ocultar el detalle técnico"),
             html.Button(
                 "☾",
                 id="theme-toggle",

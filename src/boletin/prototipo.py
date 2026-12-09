@@ -1105,11 +1105,10 @@ ASSETS = str(ASSETS_DIR)
 
 
 def build_layout(standalone: bool = False):
-    extra, control, btn_tema_standalone = [], None, None
+    extra, btn_tema_standalone = [], None, None
     if standalone:
         from src.ui import modo as _modo
         extra = [_modo.store(), _modo.flag(), dcc.Store(id="theme", storage_type="local", data="light")]
-        control = _modo.control()
         btn_tema_standalone = html.Button("☾", id="btn-theme", n_clicks=0, className="theme-icon-btn", type="button")
 
     catalogo = cargar_catalogo()
@@ -1134,16 +1133,6 @@ def build_layout(standalone: bool = False):
                     html.Div(
                         [
                             html.Div([
-                                html.Div("Escenario", className="bl-label"),
-                                dcc.Dropdown(
-                                    id="escenario-sel",
-                                    options=opciones_esc,
-                                    value="__fuente__",
-                                    clearable=False,
-                                    style={"minWidth": "195px"},
-                                ),
-                            ]),
-                            html.Div([
                                 html.Div("Perfil", className="bl-label"),
                                 dcc.RadioItems(
                                     id="perfil",
@@ -1156,7 +1145,6 @@ def build_layout(standalone: bool = False):
                             ]),
                             html.Div(id="hoy-mascot-wrap", children=comp_mascota_reactiva("Bueno")),
                             btn_tema_standalone,
-                            control,
                         ],
                         className="us-header-controls",
                     ),
