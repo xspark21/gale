@@ -267,6 +267,7 @@ table.data { width: 100%; border-collapse: collapse; }
 .overlay-table .ov-label { color: var(--muted); text-align: left; }
 .overlay-table .ov-num { text-align: right; font-variant-numeric: tabular-nums; }
 
+<<<<<<< HEAD
 /* --- PRONÓSTICO ESTILO NOTICIERO --- */
 .noticiero-grid {
     display: flex;
@@ -434,3 +435,20 @@ table.data { width: 100%; border-collapse: collapse; }
 .metric, .metric-card {
     padding: 20px 24px !important;
 }
+=======
+/* ── Calendario de constancia (bitácora) ── */
+.cal-nav { display: flex; align-items: center; gap: 8px; }
+.cal-stats { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.cal-stats div { display: flex; flex-direction: column; }
+.cal-stats strong { font-size: 1.25rem; line-height: 1.1; }
+.cal-stats span { font-size: .72rem; opacity: .65; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 380px; }
+.cal-head { text-align: center; font-size: .72rem; opacity: .6; }
+.cal-dia { aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+           border-radius: 8px; font-size: .85rem; background: rgba(127,127,127,.12); }
+.cal-dia.vacio { background: none; }
+.cal-dia.activo { color: #fff; font-weight: 600; background: #5cc08e; }
+.cal-dia.activo.n2 { background: #2e9e6b; }
+.cal-dia.activo.n3 { background: #1c7a4f; }
+.cal-dia.hoy { outline: 2px solid currentColor; outline-offset: 1px; }
+>>>>>>> branch_alonso

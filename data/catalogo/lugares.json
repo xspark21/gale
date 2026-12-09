@@ -1,0 +1,18 @@
+[
+  {"nombre": "Cerro San Cristóbal (Parque Metropolitano)", "tipo": "Cerro", "comuna": "Providencia", "lat": -33.4217, "lon": -70.6354},
+  {"nombre": "Cerro Santa Lucía", "tipo": "Cerro", "comuna": "Santiago", "lat": -33.4410, "lon": -70.6430},
+  {"nombre": "Cerro Manquehue", "tipo": "Cerro", "comuna": "Las Condes", "lat": -33.3558, "lon": -70.5755},
+  {"nombre": "Cerro Pochoco", "tipo": "Cerro", "comuna": "Lo Barnechea", "lat": -33.3303, "lon": -70.4775},
+  {"nombre": "Cerro Calán", "tipo": "Cerro", "comuna": "Las Condes", "lat": -33.3970, "lon": -70.5390},
+  {"nombre": "Cerro Renca", "tipo": "Cerro", "comuna": "Renca", "lat": -33.3850, "lon": -70.6900},
+  {"nombre": "Cerro Chena", "tipo": "Cerro", "comuna": "San Bernardo", "lat": -33.5750, "lon": -70.7050},
+  {"nombre": "Parque Aguas de Ramón", "tipo": "Parque", "comuna": "La Reina", "lat": -33.4640, "lon": -70.5170},
+  {"nombre": "Quebrada de Macul", "tipo": "Parque", "comuna": "Peñalolén", "lat": -33.4830, "lon": -70.5000},
+  {"nombre": "Parque Bicentenario", "tipo": "Parque", "comuna": "Vitacura", "lat": -33.4000, "lon": -70.5960},
+  {"nombre": "Parque Araucano", "tipo": "Parque", "comuna": "Las Condes", "lat": -33.4020, "lon": -70.5740},
+  {"nombre": "Parque Quinta Normal", "tipo": "Parque", "comuna": "Quinta Normal", "lat": -33.4400, "lon": -70.6811},
+  {"nombre": "Parque O'Higgins", "tipo": "Parque", "comuna": "Santiago", "lat": -33.4640, "lon": -70.6620},
+  {"nombre": "Parque Forestal", "tipo": "Parque", "comuna": "Santiago", "lat": -33.4360, "lon": -70.6430},
+  {"nombre": "Santuario Yerba Loca", "tipo": "Reserva", "comuna": "Lo Barnechea", "lat": -33.3170, "lon": -70.3000},
+  {"nombre": "Parque Nacional La Campana", "tipo": "Parque", "comuna": "Olmué", "lat": -32.9570, "lon": -71.0780}
+]
