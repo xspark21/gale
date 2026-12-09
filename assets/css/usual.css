@@ -1,44 +1,11 @@
 /* ============================================================================
-   SISTEMA EDITORIAL UNIFICADO — ANTI-UI-SLOP (MUSGO · TIERRA · ÁMBAR · CARBÓN)
+   SISTEMA EDITORIAL UNIFICADO — ANTI-UI-SLOP (PALETA CIELO DE base.css)
    ============================================================================ */
-:root,
-[data-theme="light"] {
-  --bg: #f6f5f0;
-  --surface: #ffffff;
-  --surface-2: #edeae1;
-  --text: #1c221a;
-  --muted: #556052;
-  --border: rgba(28, 34, 26, 0.13);
-  --border-strong: rgba(28, 34, 26, 0.24);
-  --accent: #275d43;
-  --accent-hover: #1e4934;
-  --accent-soft: rgba(39, 93, 67, 0.10);
-  --amber: #c48824;
-  --amber-soft: rgba(196, 136, 36, 0.11);
-  --danger: #bf3b3b;
-  --shadow-sm: 0 1px 2px rgba(28, 34, 26, 0.05);
-  --shadow-md: 0 6px 16px rgba(28, 34, 26, 0.08);
+/* Los colores vienen de base.css; aquí solo las medidas. */
+:root {
   --radius-lg: 14px;
   --radius-md: 10px;
   --radius-pill: 999px;
-}
-
-[data-theme="dark"] {
-  --bg: #121613;
-  --surface: #191f1b;
-  --surface-2: #222924;
-  --text: #edf1eb;
-  --muted: #9aa697;
-  --border: rgba(237, 241, 235, 0.12);
-  --border-strong: rgba(237, 241, 235, 0.24);
-  --accent: #49b380;
-  --accent-hover: #5ec794;
-  --accent-soft: rgba(73, 179, 128, 0.15);
-  --amber: #e3a73b;
-  --amber-soft: rgba(227, 167, 59, 0.15);
-  --danger: #e25c5c;
-  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.4);
 }
 
 * {
@@ -49,7 +16,7 @@ html,
 body {
   background-color: var(--bg);
   color: var(--text);
-  font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
+  font-family: var(--sans);
   margin: 0;
   padding: 0;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -84,7 +51,7 @@ body {
 }
 
 .brand {
-  font-family: "Source Serif 4", Georgia, serif;
+  font-family: var(--serif);
   font-size: 1.16rem;
   font-weight: 600;
   color: var(--text);
@@ -122,7 +89,7 @@ body {
 
 .nav-link.active {
   background-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 .nav-link:focus-visible {
@@ -287,7 +254,7 @@ body {
 .bl-seg label:has(input:checked) {
   background-color: var(--accent) !important;
   border-color: var(--accent) !important;
-  color: #ffffff !important;
+  color: var(--on-accent) !important;
   font-weight: 700 !important;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18) !important;
 }
@@ -379,7 +346,7 @@ body {
 
 .Select-option.is-selected {
   background-color: var(--accent) !important;
-  color: #ffffff !important;
+  color: var(--on-accent) !important;
   font-weight: 600;
 }
 
@@ -417,7 +384,7 @@ body {
 }
 
 .bl-brand {
-  font-family: "Source Serif 4", Georgia, serif;
+  font-family: var(--serif);
   font-size: clamp(1.5rem, 2.4vw, 1.95rem);
   font-weight: 600;
   color: var(--text);
@@ -477,8 +444,6 @@ body {
 .us-col-side {
   position: sticky;
   top: 76px;
-  padding-left: 24px;
-  border-left: 1px solid var(--border);
 }
 
 @media (max-width: 960px) {
@@ -489,8 +454,6 @@ body {
 
   .us-col-side {
     position: static;
-    padding-left: 0;
-    border-left: none;
     border-top: 1px solid var(--border);
     padding-top: 20px;
   }
@@ -539,20 +502,15 @@ body {
 .bl-day[aria-pressed="true"] {
   background-color: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 .bl-day-when { font-size: 0.94rem; font-weight: 700; color: inherit; white-space: nowrap; }
 .bl-day-cond { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
-.bl-day[aria-pressed="true"] .bl-day-cond { color: rgba(255, 255, 255, 0.94); }
+.bl-day[aria-pressed="true"] .bl-day-cond { color: var(--on-accent); }
 .bl-day-pm { font-size: 0.75rem; color: var(--muted); }
-.bl-day[aria-pressed="true"] .bl-day-pm { color: rgba(255, 255, 255, 0.82); }
+.bl-day[aria-pressed="true"] .bl-day-pm { color: var(--on-accent); }
 
-.bl-day.c-bueno:not([aria-pressed="true"]) { border-left: 4px solid #2e9e5b; }
-.bl-day.c-regular:not([aria-pressed="true"]) { border-left: 4px solid #c48824; }
-.bl-day.c-alerta:not([aria-pressed="true"]) { border-left: 4px solid #d97724; }
-.bl-day.c-preemergencia:not([aria-pressed="true"]) { border-left: 4px solid #bf3b3b; }
-.bl-day.c-emergencia:not([aria-pressed="true"]) { border-left: 4px solid #7b1f4b; }
 
 /* ============================================================================
    6. TABLAS DE ESTADÍSTICOS 24 H COMPACTAS (SIN DESBORDE HORIZONTAL EN ESCRITORIO)
@@ -656,7 +614,7 @@ body {
   border-radius: 3px;
   display: inline-block;
   flex-shrink: 0;
-  border: 1px solid rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--line-strong);
 }
 
 .seg {
@@ -678,5 +636,5 @@ body {
 .seg.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
