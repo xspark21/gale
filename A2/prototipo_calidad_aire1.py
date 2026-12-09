@@ -10,6 +10,7 @@ Qué muestra para el día elegido:
 Datos: la vista lee SIEMPRE el estado externo (`obtener_estado`), nunca controles de prueba.
   - GET  /api/estado  -> estado vigente en JSON (lo mismo que consume la vista).
   - POST /api/estado  -> actualiza el estado; exige `Authorization: Bearer <TOKEN_ACTUALIZACION>`.
+  Enlaces: la vista guarda perfil, día y actividad en la URL (?perfil=sensibles&dia=2026-07-10&act=correr).
   GET  /api/escenarios            -> lista los casos de prueba del catálogo (escenarios.json).
   POST /api/escenarios/<nombre>   -> activa uno (mismo token). Opcionales: ?inicio=AAAA-MM-DD  ?real=1
   Formato (ver estado_ejemplo.json): {"fuente", "actualizado", "demo", "dias": [{"fecha", "pm10", "pm25",
@@ -50,15 +51,22 @@ import tempfile
 import urllib.request
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlencode
 
 try:
-    from dash import ALL, Dash, Input, Output, ctx, dcc, html
+    from dash import ALL, Dash, Input, Output, State, ctx, dcc, html, no_update
     from dash.exceptions import PreventUpdate
 except ImportError:  # permite usar y probar la lógica sin Dash instalado
-    ALL = Dash = Input = Output = ctx = dcc = html = None
+    ALL = Dash = Input = Output = State = ctx = dcc = html = no_update = None
 
     class PreventUpdate(Exception):
         pass
+
+try:  # sección de mapas (módulo aparte: mapa_estaciones.py, junto a este archivo)
+    from mapa_estaciones import comp_mapa_estaciones
+except ImportError as _e:
+    comp_mapa_estaciones = None
+    logging.getLogger("calidad_aire").warning("Sin sección de mapas (no se pudo importar mapa_estaciones): %s", _e)
 
 # =====================================================================================
 # 1. CLASIFICACIÓN (lógica pura, sin interfaz)
@@ -558,6 +566,82 @@ def efecto_viento(v: float) -> str:
 
 
 # =====================================================================================
+# 4d. ACTIVIDADES (planificador) Y ENLACES COMPARTIBLES
+# =====================================================================================
+ACTIVIDADES = {  # clave: (etiqueta, intensidad 0 suave / 1 moderada / 2 intensa, se trata siempre como grupo sensible)
+    "caminar": ("Caminar o pasear", 0, False),
+    "bici": ("Bicicleta o trote suave", 1, False),
+    "correr": ("Correr fuerte o entrenar", 2, False),
+    "ninos": ("Juego de niños al aire libre", 1, True),
+}
+# Orientación por condición y por intensidad (suave, moderada, intensa): 0 recomendable, 1 con precaución, 2 mejor evitarlo
+# al aire libre. Es una traducción de las recomendaciones de MEDIDAS, no un texto del plan GEC: conviene que lo revise
+# alguien del área de salud.
+NIVEL_GENERAL = {"Bueno": (0, 0, 0), "Regular": (0, 0, 1), "Alerta": (1, 1, 2), "Preemergencia": (2, 2, 2), "Emergencia": (2, 2, 2)}
+NIVEL_SENSIBLE = {"Bueno": (0, 0, 0), "Regular": (0, 1, 1), "Alerta": (1, 2, 2), "Preemergencia": (2, 2, 2), "Emergencia": (2, 2, 2)}
+VEREDICTOS = (("Recomendable", "#2e9e5b", "#ffffff"), ("Con precaución", "#f2c230", "#222222"), ("Mejor evitarlo al aire libre", "#d64545", "#ffffff"))
+
+
+def nivel_actividad(cond: str, actividad: str, perfil: str) -> int:
+    _, intensidad, sensible = ACTIVIDADES[actividad]
+    return (NIVEL_SENSIBLE if sensible or perfil == "sensibles" else NIVEL_GENERAL)[cond][intensidad]
+
+
+def consejo_actividad(cond: str, nivel: int) -> str:
+    if nivel == 0:
+        return "El aire permite hacerlo con normalidad." + (" Elige zonas con poco tráfico." if cond == "Regular" else "")
+    if nivel == 1:
+        return "Reduce la intensidad o la duración" + (" y evita las zonas de mucho tráfico." if cond == "Regular" else ", o hazlo bajo techo.")
+    return "Mejor postergarlo o hacerlo bajo techo."
+
+
+def resolver_dia(est: Estado, dia) -> int:
+    """Índice del día elegido. `dia` puede ser un índice (clic) o una fecha ISO (enlace compartido)."""
+    if isinstance(dia, str):
+        return next((i for i, (f, _, _) in enumerate(est.dias) if f.isoformat() == dia[:10]), 0)
+    try:
+        return min(max(int(dia or 0), 0), len(est.dias) - 1)
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_busqueda(search) -> dict:
+    """Lee ?perfil=&dia=&act= de la URL; ignora lo que no sea válido."""
+    q = parse_qs((search or "").lstrip("?"))
+    out = {}
+    if (q.get("perfil") or [""])[0] in PERFILES:
+        out["perfil"] = q["perfil"][0]
+    if (q.get("act") or [""])[0] in ACTIVIDADES:
+        out["act"] = q["act"][0]
+    try:
+        out["dia"] = date.fromisoformat((q.get("dia") or [""])[0]).isoformat()
+    except ValueError:
+        pass
+    return out
+
+
+def construir_busqueda(perfil, fecha_iso, actividad) -> str:
+    q = {k: v for k, v in (("perfil", perfil), ("dia", fecha_iso), ("act", actividad)) if v}
+    return "?" + urlencode(q) if q else ""
+
+
+def resumen_texto(est: Estado, dia, perfil: str, href: str | None = None) -> str:
+    """Texto breve para pegar en un chat: condición, concentraciones, frase del perfil y enlace."""
+    i = resolver_dia(est, dia)
+    _, etiqueta, p = est.dias[i]
+    clas = clasificar(p.pm10, p.pm25)
+    perfil = perfil if perfil in PERFILES else "general"
+    partes = [f"Calidad del aire en la RM · {etiqueta}: {clas.condicion}.",
+              f"MP2,5 {p.pm25:g} µg/m³ · MP10 {p.pm10:g} µg/m³ (promedio 24 h).",
+              ACCIONES[clas.condicion][perfil][0]]
+    if est.demo:
+        partes.insert(0, "[DATOS DE DEMOSTRACIÓN]")
+    if href:
+        partes.append(href)
+    return "\n".join(partes)
+
+
+# =====================================================================================
 # 5. COMPONENTES VISUALES (Dash)
 # =====================================================================================
 CARD = {"border": "1px solid #dcdcdc", "borderRadius": "10px", "padding": "14px 16px", "background": "#ffffff"}
@@ -707,28 +791,77 @@ def comp_meteo(m: Meteo) -> "html.Div":
     ], style=CARD)
 
 
-def comp_tabla_umbrales(activa: str) -> "html.Div":
-    filas = [("Bueno", f"< {UMBRALES[-1].icap}", f"< {UMBRALES[-1].pm10:g}", f"< {UMBRALES[-1].pm25:g}")]
-    filas += [(u.condicion, f"≥ {u.icap}", f"≥ {u.pm10:g}", f"≥ {u.pm25:g}") for u in reversed(UMBRALES)]
-    celda = {"padding": "5px 10px", "borderBottom": "1px solid #e4e4e4", "fontSize": "13px"}
-    rows = []
-    for cond, icap, p10, p25 in filas:
-        est = {**celda, "whiteSpace": "nowrap", "fontWeight": "700" if cond == activa else "400", "background": "#f6f6f6" if cond == activa else "#fff"}
-        rows.append(html.Tr([html.Td(f"{ESTILO[cond][2]} {cond}" + (" ◀" if cond == activa else ""), style={**est, "background": ESTILO[cond][0], "color": ESTILO[cond][1]}), html.Td(icap, style=est), html.Td(p10, style=est), html.Td(p25, style=est)]))
-    cab = html.Tr([html.Th(t, style={**celda, "textAlign": "left", "background": "#f0f0f0"})
-                   for t in ("Condición", "ICAP", "MP10 · 24 h [µg/m³]", "MP2,5 · 24 h [µg/m³]")])
+def fig_tendencia(est: Estado, contaminante: str, idx: int) -> dict:
+    """Barras por día, coloreadas por condición, sobre franjas con los umbrales de cada condición (figura de Plotly como dict)."""
+    valores = [getattr(p, contaminante) for _, _, p in est.dias]
+    conds = [categoria_de(v, contaminante) for v in valores]
+    cortes = [getattr(u, contaminante) for u in reversed(UMBRALES)]  # Regular, Alerta, Preemergencia, Emergencia
+    ymax = max(max(valores) * 1.25, cortes[1] * 1.2)
+    limites = [0, *cortes, ymax * 2]
+    franjas = []
+    for k, cond in enumerate(CONDICIONES):
+        if limites[k] >= ymax:
+            break
+        franjas.append({"type": "rect", "xref": "paper", "x0": 0, "x1": 1, "yref": "y", "y0": limites[k], "y1": min(limites[k + 1], ymax),
+                        "fillcolor": ESTILO[cond][0], "opacity": 0.18, "line": {"width": 0}, "layer": "below"})
+    marcas = [0] + [c for c in cortes if c < ymax]
+    barras = {"type": "bar", "x": [etq for _, etq, _ in est.dias], "y": valores, "customdata": conds,
+              "marker": {"color": [ESTILO[c][0] for c in conds], "line": {"color": "#222222", "width": [3 if i == idx else 0 for i in range(len(valores))]}},
+              "text": [f"{v:g}" for v in valores], "textposition": "outside", "cliponaxis": False,
+              "hovertemplate": "%{x}<br>%{y:g} µg/m³ · %{customdata}<extra></extra>"}
+    return {"data": [barras],
+            "layout": {"shapes": franjas, "showlegend": False, "bargap": 0.35, "dragmode": False,
+                       "margin": {"l": 40, "r": 8, "t": 18, "b": 40}, "font": {"size": 12, "color": "#222222"},
+                       "paper_bgcolor": "rgba(0,0,0,0)", "plot_bgcolor": "rgba(0,0,0,0)",
+                       "yaxis": {"range": [0, ymax], "tickvals": marcas, "ticktext": [f"{v:g}" for v in marcas], "fixedrange": True,
+                                 "gridcolor": "rgba(0,0,0,0.10)", "zeroline": False},
+                       "xaxis": {"fixedrange": True}}}
+
+
+def comp_tendencia(est: Estado, idx: int) -> "html.Div":
+    if len(est.dias) < 2:
+        return html.Div()
+    graficos = []
+    for clave, titulo in (("pm25", "MP2,5 · promedio 24 h [µg/m³]"), ("pm10", "MP10 · promedio 24 h [µg/m³]")):
+        graficos.append(html.Div([
+            html.Div(titulo, style={"fontSize": "13px", "fontWeight": "600"}),
+            dcc.Graph(id={"type": "graf", "pm": clave}, figure=fig_tendencia(est, clave, idx), config={"displayModeBar": False}, style={"height": "230px"}),
+        ], style={"flex": "1 1 320px", "minWidth": 0}))
     return html.Div([
-        html.Div(html.Table([html.Thead(cab), html.Tbody(rows)], style={"borderCollapse": "collapse", "width": "100%", "maxWidth": "640px"}),
-                 style={"overflowX": "auto"}),
-        html.P("Cada contaminante alcanza la condición cuyo umbral iguala o supera; la condición final es la más desfavorable de los dos. "
-               "Los umbrales de Alerta, Preemergencia y Emergencia coinciden con el Cuadro 1 del Plan Operacional GEC 2026 de la RM.",
-               style={"fontSize": "12px", "color": "#555", "margin": "8px 0 0 0"}),
+        html.H3("Tendencia de los próximos días", style=TITULO),
+        html.Div("Haz clic en una barra para ver ese día. Las franjas de color marcan los umbrales de cada condición.",
+                 style={"fontSize": "12px", "color": "#555", "marginBottom": "6px"}),
+        html.Div(graficos, style={"display": "flex", "gap": "16px", "flexWrap": "wrap"}),
+    ], style={**CARD, "marginBottom": "14px"})
+
+
+def comp_plan(est: Estado, idx: int, perfil: str, actividad: str | None) -> "html.Div":
+    """Resultado del planificador: veredicto para el día elegido, mejor día del pronóstico y veredicto de cada día."""
+    actividad = actividad if actividad in ACTIVIDADES else "caminar"
+    conds = [clasificar(p.pm10, p.pm25).condicion for _, _, p in est.dias]
+    niveles = [nivel_actividad(c, actividad, perfil) for c in conds]
+    texto, fondo, color = VEREDICTOS[niveles[idx]]
+    mejor = min(range(len(niveles)), key=lambda i: (niveles[i], i))
+    if min(niveles) == 2:
+        msg = "Ningún día de este pronóstico es adecuado para hacerlo al aire libre."
+    elif niveles[idx] == niveles[mejor]:
+        msg = "Este día está entre los mejores del pronóstico para esta actividad."
+    else:
+        msg = f"Mejor día del pronóstico: {est.dias[mejor][1]} (condición {conds[mejor]})."
+    chips = [html.Span(f"{etq}: {VEREDICTOS[niveles[i]][0]}",
+                       style={"background": VEREDICTOS[niveles[i]][1], "color": VEREDICTOS[niveles[i]][2], "borderRadius": "12px", "padding": "3px 10px",
+                              "fontSize": "12px", "border": "2px solid #222" if i == idx else "2px solid transparent"})
+             for i, (_, etq, _) in enumerate(est.dias)]
+    return html.Div([
+        html.Div([html.Div(f"{est.dias[idx][1]} · {ACTIVIDADES[actividad][0]}", style={"fontSize": "12px"}),
+                  html.Div(texto, style={"fontSize": "22px", "fontWeight": "800"})],
+                 style={"background": fondo, "color": color, "borderRadius": "10px", "padding": "10px 14px"}),
+        html.P(consejo_actividad(conds[idx], niveles[idx]), style={"margin": "8px 0 4px 0", "fontSize": "14px"}),
+        html.P(msg, style={"margin": "0 0 8px 0", "fontSize": "14px", "fontWeight": "600"}),
+        html.Div(chips, style={"display": "flex", "gap": "6px", "flexWrap": "wrap"}),
+        html.P("Orientación general según las recomendaciones del plan; no reemplaza la indicación de un profesional de salud.",
+               style={"fontSize": "11px", "color": "#666", "margin": "8px 0 0 0"}),
     ])
-
-
-def _celda(card, orden: int):
-    """Celda de la grilla; `orden` define la secuencia en pantallas angostas (una columna)."""
-    return html.Div(card, style={"order": orden, "minWidth": 0})
 
 
 def comp_panel_autoridad(cond: str) -> "html.Div":
@@ -743,10 +876,6 @@ def comp_panel_recomendaciones(cond: str) -> "html.Div":
     return html.Div([html.H3("Recomendaciones por grupo", style=TITULO), *todas], style=CARD)
 
 
-def comp_panel_umbrales(cond: str) -> "html.Div":
-    return html.Div([html.H3("¿Cómo se clasifica?", style=TITULO), comp_tabla_umbrales(cond)], style=CARD)
-
-
 def comp_panel_fuentes() -> "html.Div":
     return html.Div([html.H3("Fuentes y notas", style=TITULO), html.P(NOTA_FUENTES, style={"fontSize": "12px", "color": "#555", "margin": "0"})], style=CARD)
 
@@ -759,35 +888,43 @@ def comp_error(mensaje: str) -> "html.Div":
     ], style={"background": "#fdecea", "border": "1px solid #f5b5ae", "borderRadius": "8px", "padding": "12px 14px"})
 
 
-def construir_vista(estado: dict | None, dia, perfil: str | None, hoy: date | None = None, ahora: datetime | None = None):
-    """(vigencia, tarjetas de días, cuerpo) a partir del estado externo ya leído. Nunca lanza errores técnicos al usuario."""
+REGIONES = ("vigencia", "dias", "hero", "tendencia", "acciones", "meteo", "recomendaciones", "autoridad", "fuentes", "plan-resultado", "mapa")
+
+
+def construir_vista(estado: dict | None, dia, perfil: str | None, actividad: str | None = None,
+                    hoy: date | None = None, ahora: datetime | None = None) -> dict:
+    """Contenido de cada región de la página a partir del estado externo ya leído. Nunca lanza errores técnicos al usuario."""
     hoy = hoy or date.today()
-    vacio = html.Div()
+    vista = {r: html.Div() for r in REGIONES}
     if estado is None:
-        return vacio, vacio, html.Div("Cargando la calidad del aire…", style={"color": "#555", "padding": "12px 0"})
+        vista["hero"] = html.Div("Cargando la calidad del aire…", style={"color": "#555", "padding": "12px 0"})
+        return vista
     if "error" in estado:
-        return vacio, vacio, comp_error(str(estado["error"]))
+        vista["hero"] = comp_error(str(estado["error"]))
+        return vista
     perfil = perfil if perfil in PERFILES else "general"
     try:
         est = parse_estado(estado, hoy)
-        i = min(max(int(dia or 0), 0), len(est.dias) - 1)
+        i = resolver_dia(est, dia)
         fecha, etiqueta, pron = est.dias[i]
         clas = clasificar(pron.pm10, pron.pm25)
     except (ValueError, TypeError):
-        return vacio, vacio, comp_error("Los datos recibidos no son válidos.")
+        vista["hero"] = comp_error("Los datos recibidos no son válidos.")
+        return vista
     c = clas.condicion
-    from mapa_estaciones import comp_mapa_estaciones
-
-    cuerpo = html.Div([
-        comp_hero(clas, pron, etiqueta, perfil),
-        html.Div([
-            html.Div([_celda(comp_acciones(c, perfil, fecha), 1), _celda(comp_panel_umbrales(c), 5)], className="col"),
-            html.Div([_celda(comp_meteo(pron.meteo), 2), _celda(comp_panel_recomendaciones(c), 4)], className="col"),
-            html.Div([_celda(comp_panel_autoridad(c), 3), _celda(comp_panel_fuentes(), 6)], className="col"),
-        ], className="app-grid"),
-        html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), style={"marginTop": "14px"}),
-    ])
-    return comp_vigencia(est, hoy, ahora), comp_tarjetas_dias(est, i), cuerpo
+    vista.update({
+        "vigencia": comp_vigencia(est, hoy, ahora), "dias": comp_tarjetas_dias(est, i),
+        "hero": comp_hero(clas, pron, etiqueta, perfil), "tendencia": comp_tendencia(est, i),
+        "acciones": comp_acciones(c, perfil, fecha), "meteo": comp_meteo(pron.meteo),
+        "recomendaciones": comp_panel_recomendaciones(c), "autoridad": comp_panel_autoridad(c), "fuentes": comp_panel_fuentes(),
+        "plan-resultado": comp_plan(est, i, perfil, actividad),
+    })
+    if comp_mapa_estaciones is not None:
+        try:
+            vista["mapa"] = html.Div(comp_mapa_estaciones(pron.pm10, pron.pm25), style={"marginTop": "14px"})
+        except Exception:  # la sección de mapas es opcional: si falla, el resto de la página sigue funcionando
+            log.exception("Falló la sección de mapas")
+    return vista
 
 
 # =====================================================================================
@@ -812,12 +949,32 @@ body{margin:0;background:#eef1f4}
 }
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:6px}
 .tile{border-radius:10px;padding:8px 12px}
+.resumen{width:100%;box-sizing:border-box;height:112px;border:1px solid #c9d0d6;border-radius:8px;padding:8px;font-family:inherit;font-size:13px;resize:vertical}
+.compartir{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px}
 @media (max-width:600px){.hero-cond{font-size:30px !important}.topbar h1{font-size:20px}}
 """
 
 
+def _slot(id_: str, orden: int):
+    """Contenedor fijo de la grilla; su contenido lo rellena la vista. `orden` define la secuencia en pantallas angostas."""
+    return html.Div(id=id_, style={"order": orden, "minWidth": 0})
+
+
 def build_layout():
+    plan = html.Div([
+        html.H3("Planifica tu actividad", style=TITULO),
+        dcc.RadioItems(id="actividad", options=[{"label": v[0], "value": k} for k, v in ACTIVIDADES.items()], value="caminar",
+                       className="seg", persistence=True, persistence_type="local"),
+        html.Div(id="plan-resultado", style={"marginTop": "10px"}),
+    ], style=CARD)
+    compartir = html.Div([
+        html.H3("Comparte esta vista", style=TITULO),
+        html.Div("El enlace conserva el perfil, el día y la actividad que elegiste.", style={"fontSize": "12px", "color": "#555", "marginBottom": "6px"}),
+        dcc.Textarea(id="resumen-texto", value="", readOnly=True, className="resumen"),
+        html.Div([dcc.Clipboard(target_id="resumen-texto", title="Copiar resumen y enlace"), html.Span("Copiar resumen y enlace")], className="compartir"),
+    ], style=CARD)
     return html.Div([
+        dcc.Location(id="url", refresh=False),
         dcc.Store(id="estado"), dcc.Store(id="dia-sel", data=0),
         dcc.Interval(id="refresco", interval=REFRESCO_S * 1000),
         html.Div([
@@ -827,7 +984,14 @@ def build_layout():
                                      className="seg", persistence=True, persistence_type="local")]),
         ], className="topbar"),
         html.Div(id="dias"),
-        html.Div("Cargando la calidad del aire…", id="vista", style={"color": "#555"}),
+        html.Div("Cargando la calidad del aire…", id="hero", style={"color": "#555"}),
+        html.Div(id="tendencia"),
+        html.Div([
+            html.Div([_slot("acciones", 1), html.Div(plan, style={"order": 2, "minWidth": 0})], className="col"),
+            html.Div([_slot("meteo", 3), _slot("recomendaciones", 5)], className="col"),
+            html.Div([_slot("autoridad", 4), html.Div(compartir, style={"order": 6, "minWidth": 0}), _slot("fuentes", 7)], className="col"),
+        ], className="app-grid"),
+        html.Div(id="mapa"),
     ], className="app")
 
 
@@ -908,17 +1072,54 @@ def crear_app():
         except EstadoNoDisponible as e:
             return {"error": str(e)}
 
-    @app.callback(Output("dia-sel", "data"), Input({"type": "dia", "index": ALL}, "n_clicks"), prevent_initial_call=True)
-    def _elegir_dia(clicks):
+    @app.callback(Output("dia-sel", "data"), Input({"type": "dia", "index": ALL}, "n_clicks"),
+                  Input({"type": "graf", "pm": ALL}, "clickData"), prevent_initial_call=True)
+    def _elegir_dia(clicks, graficos):
         t = ctx.triggered_id
-        if not any(clicks or []) or not isinstance(t, dict):
+        if not isinstance(t, dict):
             raise PreventUpdate
-        return t["index"]
+        if t.get("type") == "dia":
+            if not any(clicks or []):  # componente recién creado, no un clic
+                raise PreventUpdate
+            return t["index"]
+        puntos = ((ctx.triggered[0].get("value") or {}).get("points")) if ctx.triggered else None
+        if not puntos:
+            raise PreventUpdate
+        return int(puntos[0]["pointNumber"])
 
-    @app.callback(Output("vigencia", "children"), Output("dias", "children"), Output("vista", "children"),
-                  Input("estado", "data"), Input("dia-sel", "data"), Input("perfil", "value"))
-    def _vista(estado, dia, perfil):
-        return construir_vista(estado, dia, perfil)
+    @app.callback(*[Output(r, "children") for r in REGIONES],
+                  Input("estado", "data"), Input("dia-sel", "data"), Input("perfil", "value"), Input("actividad", "value"))
+    def _vista(estado, dia, perfil, actividad):
+        v = construir_vista(estado, dia, perfil, actividad)
+        return tuple(v[r] for r in REGIONES)
+
+    # Enlaces compartibles: al abrir la página se lee ?perfil=&dia=&act=; luego la URL sigue a los controles.
+    @app.callback(Output("perfil", "value"), Output("actividad", "value"), Output("dia-sel", "data", allow_duplicate=True),
+                  Input("url", "pathname"), State("url", "search"), prevent_initial_call="initial_duplicate")
+    def _desde_url(_, search):
+        q = parse_busqueda(search)
+        return q.get("perfil", no_update), q.get("act", no_update), q.get("dia", no_update)
+
+    @app.callback(Output("url", "search"), Input("perfil", "value"), Input("dia-sel", "data"), Input("actividad", "value"),
+                  State("estado", "data"), prevent_initial_call=True)
+    def _a_url(perfil, dia, actividad, estado):
+        fecha = dia[:10] if isinstance(dia, str) else None
+        if fecha is None and estado and "dias" in estado:
+            try:
+                est = parse_estado(estado)
+                fecha = est.dias[resolver_dia(est, dia)][0].isoformat()
+            except (ValueError, TypeError):
+                pass
+        return construir_busqueda(perfil, fecha, actividad)
+
+    @app.callback(Output("resumen-texto", "value"), Input("estado", "data"), Input("dia-sel", "data"), Input("perfil", "value"), Input("url", "href"))
+    def _resumen(estado, dia, perfil, href):
+        if not estado or "error" in estado:
+            return ""
+        try:
+            return resumen_texto(parse_estado(estado), dia, perfil, href)
+        except (ValueError, TypeError):
+            return ""
 
     return app
 
