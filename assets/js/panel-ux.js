@@ -1,11 +1,4 @@
-/* assets/panel-ux.js
- * FLIP animation para expandir/colapsar paneles (.expand-btn).
- * - Aplica el "from" en el mismo frame del cambio de clase (no hay flash).
- * - Oculta los Plotly durante la animación y los muestra al final
- *   (evita el flash gris del redibujado).
- * - Escape cierra el panel expandido.
- * - No toca callbacks de Dash.
- */
+/* Anima con FLIP la expansión de paneles. */
 (function () {
   "use strict";
 
@@ -62,11 +55,9 @@
     const prevOrigin = panel.style.transformOrigin;
     panel.style.transformOrigin = "top left";
 
-    // Aplica el "from" en el MISMO frame del cambio de clase:
-    // así no hay un frame con el panel ya grande antes de la animación.
+    // en el mismo frame del cambio de clase, o se ve un frame con el panel ya grande
     panel.style.transform =
       "translate(" + dx + "px," + dy + "px) scale(" + sx + "," + sy + ")";
-    // Forzar layout antes de animar
     void panel.offsetWidth;
 
     let anim;
@@ -118,7 +109,7 @@
     const observer = new MutationObserver(finish);
     observer.observe(panel, { attributes: true, attributeFilter: ["class"] });
 
-    // Si por lo que sea Dash no cambia la clase, no dejamos los gráficos ocultos.
+    // si Dash no llega a cambiar la clase, los gráficos no quedan ocultos
     const fallback = setTimeout(function () {
       if (settled) return;
       settled = true;
@@ -137,7 +128,6 @@
     btn.click();
   });
 
-    // Cerrar tarjeta de ayuda flotante
   document.addEventListener("click", function (e) {
     const btn = e.target && e.target.closest ? e.target.closest(".help-card-close") : null;
     if (!btn) return;
@@ -146,7 +136,6 @@
     e.stopPropagation();
   }, true);
 
-  // Al colapsar, resetear la tarjeta para que reaparezca la próxima vez
   document.addEventListener("click", function (e) {
     const btn = e.target && e.target.closest ? e.target.closest(".expand-btn") : null;
     if (!btn) return;

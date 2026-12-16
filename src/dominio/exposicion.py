@@ -1,23 +1,12 @@
-"""Estimación referencial de dosis inhalada de MP2,5 / MP10 y factor de altitud (m s. n. m.).
-
-Supuestos explícitos (estimación pedagógica/referencial, no clínica):
-1. Tasas de ventilación por minuto (VE, en L/min = 0.001 m³/min) según esfuerzo físico típico
-   (basado en rangos de exposición EPA / literatura de fisiología del ejercicio):
-   - Caminata: 22 L/min (1.32 m³/h) · duración por defecto: 45 min
-   - Trekking: 35 L/min (2.10 m³/h) · duración por defecto: 120 min
-   - Trote:    50 L/min (3.00 m³/h) · duración por defecto: 40 min
-2. Factor de ajuste por altitud (cota en m s. n. m. respecto al valle de Santiago ≈ 550 m s. n. m.):
-   - En la cuenca de Santiago, el material particulado urbano se concentra bajo la capa de mezcla
-     e inversión térmica. A medida que se asciende en precordillera/cerros (sobre 700 m s. n. m.),
-     la concentración ambiental disminuye de forma gradual, con un piso residual (nunca 0) y
-     atenúa menos el efecto cuando hay episodios críticos regionales (Alerta/Preemergencia/Emergencia).
-3. Dosis inhalada (µg) = Concentración efectiva (µg/m³) × Ventilación (m³/min) × Duración (min).
-"""
+"""Dosis inhalada referencial, no clínica: concentración × ventilación × duración, atenuada por la altitud."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from src.dominio.interpretacion import CIG_PM25_DIA
+
 COTA_VALLE_M = 550.0
+VOLUMEN_DIA_M3 = 14.4
 
 PERFILES_ACTIVIDAD = {
     "Caminata": {
@@ -40,7 +29,6 @@ PERFILES_ACTIVIDAD = {
     },
 }
 
-# Referencia de cotas típicas en comunas / cerros de la RM para inferir altura si el usuario no la indica
 COTAS_REFERENCIA = (
     ("la campana", 1500),
     ("pochoco", 1450),
@@ -98,7 +86,6 @@ class ResultadoExposicion:
 
 
 def inferir_altitud_lugar(comuna_lugar: str, actividad: str) -> tuple[float, bool]:
-    """Estima la altitud (m s. n. m.) desde palabras clave del lugar o usa el defecto de la actividad."""
     texto = (comuna_lugar or "").strip().lower()
     for clave, cota in COTAS_REFERENCIA:
         if clave in texto:
@@ -108,13 +95,6 @@ def inferir_altitud_lugar(comuna_lugar: str, actividad: str) -> tuple[float, boo
 
 
 def calcular_factor_altura(altitud_m: float, condicion: str) -> tuple[float, int, str]:
-    """Devuelve (factor_multiplicador_contaminacion, pureza_relativa_pct, texto_explicativo).
-
-    - Bajo 650 m s. n. m. (valle): factor 1.00 (100 % de la concentración base).
-    - Sobre 650 m s. n. m.: decaimiento suave de 4.5 % cada 100 m de desnivel sobre el valle,
-      acotado por un piso residual (0.45 en días Bueno/Regular; 0.65 en episodios críticos
-      Alerta/Preemergencia/Emergencia, donde la capa mezclada asciende).
-    """
     cota = max(0.0, min(float(altitud_m), 5500.0))
     if cota <= 650.0:
         return (
@@ -153,7 +133,6 @@ def estimar_exposicion(
     altitud_m: float | None = None,
     comuna_lugar: str = "",
 ) -> ResultadoExposicion:
-    """Calcula la masa total inhalada de MP2,5 y MP10 (µg) de forma transparente."""
     act = actividad if actividad in PERFILES_ACTIVIDAD else "Caminata"
     perfil = PERFILES_ACTIVIDAD[act]
     ve_l_min = float(perfil["ve_l_min"])
@@ -162,7 +141,6 @@ def estimar_exposicion(
     if duracion_min is not None and duracion_min > 0:
         dur = float(duracion_min)
     elif distancia_km is not None and distancia_km > 0:
-        # Ritmos medios orientativos si solo ingresan distancia: Trote 6 min/km, Caminata 12 min/km, Trekking 18 min/km
         ritmo_min_km = {"Trote": 6.0, "Caminata": 12.0, "Trekking": 18.0}[act]
         dur = round(float(distancia_km) * ritmo_min_km, 1)
         dur_defecto = True
@@ -185,8 +163,7 @@ def estimar_exposicion(
     pm25_ug = round(pm25_ef * vol_m3, 1)
     pm10_ug = round(pm10_ef * vol_m3, 1)
 
-    # Equivalencia referencial: 1 cigarrillo ≈ 22 µg/m³ × 14.4 m³ respirados en 24 h ≈ 316.8 µg de MP2,5
-    equiv_cig = round(pm25_ug / 316.8, 2)
+    equiv_cig = round(pm25_ug / (CIG_PM25_DIA * VOLUMEN_DIA_M3), 2)
 
     return ResultadoExposicion(
         actividad=act,

@@ -1,7 +1,3 @@
-/* ============================================================================
-   SISTEMA VISUAL UNIFICADO — TODAS LAS PÁGINAS (CLARO / OSCURO + ANTI-UI-SLOP)
-   ============================================================================ */
-/* Los colores vienen de base.css; aquí solo las medidas. */
 :root {
   --radius-lg: 18px;
   --radius-md: 12px;
@@ -18,16 +14,13 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* Contenedor principal de cualquier página */
 .bl,
-.us-page,
-.page-shell {
+.us-page {
   max-width: 1080px;
   margin: 0 auto;
   padding: 20px 20px 56px;
 }
 
-/* Encabezado superior unificado */
 .bl-top {
   display: flex;
   flex-wrap: wrap;
@@ -57,14 +50,6 @@ body {
   color: var(--text-main);
 }
 
-.us-header-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.bl-label,
 .us-label {
   display: block;
   font-size: 0.78rem;
@@ -73,117 +58,6 @@ body {
   margin-bottom: 4px;
 }
 
-/* Barra de navegación entre páginas (Hoy / Clima país / Calidad del aire / Bitácora) */
-.us-nav-inline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 18px;
-}
-
-.us-nav-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 15px;
-  border-radius: var(--radius-pill);
-  font-size: 0.9rem;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--text-main);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-soft);
-  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
-}
-
-.us-nav-link:hover {
-  transform: translateY(-1px);
-  border-color: var(--accent-moss);
-  background: var(--accent-moss-soft);
-}
-
-.us-nav-link.is-primary,
-.us-nav-link.is-active {
-  background: var(--accent-moss);
-  color: var(--on-accent);
-  border-color: var(--accent-moss);
-}
-
-.us-nav-link.is-primary:hover,
-.us-nav-link.is-active:hover {
-  background: var(--accent-moss-hover);
-  color: var(--on-accent);
-}
-
-/* Botón tema claro/oscuro */
-.us-theme-toggle {
-  padding: 8px 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  color: var(--text-main);
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease, transform 0.12s ease;
-}
-
-.us-theme-toggle:hover {
-  background: var(--bg-subtle);
-  transform: translateY(-1px);
-}
-
-/* Mascota reactiva ("Brisita") */
-.duo-mascot-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--bg-mascot);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-lg);
-  padding: 12px 16px;
-  margin-bottom: 18px;
-}
-
-.duo-mascot-avatar {
-  flex: 0 0 64px;
-  width: 64px;
-  height: 60px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.duo-mascot-svg {
-  width: 62px;
-  height: 58px;
-  display: block;
-}
-
-.duo-mascot-bubble {
-  flex: 1;
-  min-width: 0;
-}
-
-.duo-mascot-tag {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--accent-moss);
-  margin-bottom: 2px;
-}
-
-.duo-mascot-speech {
-  margin: 0;
-  font-size: 0.98rem;
-  font-weight: 500;
-  color: var(--text-main);
-}
-
-/* Tarjetas, secciones y grillas */
 .bl-card,
 .us-section,
 .us-form-block {
@@ -221,7 +95,6 @@ body {
   margin: 0;
 }
 
-/* Hero principal */
 .bl-hero {
   border-radius: var(--radius-lg);
   padding: 22px 24px;
@@ -263,7 +136,6 @@ body {
   opacity: 0.85;
 }
 
-/* Grilla de actividades (Trekking / Caminar / Trotar) y dos columnas */
 .us-activity-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -296,14 +168,12 @@ body {
   margin: 0;
 }
 
-.us-two-col,
-.us-split {
+.us-two-col {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 16px;
 }
 
-/* Formularios y botones */
 .us-form-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
@@ -394,7 +264,6 @@ body {
   background: var(--bad-soft);
 }
 
-/* Callout de dosis inhalada y registros de bitácora */
 .us-dose-callout {
   background: var(--bg-mascot);
   border: 1px solid var(--border-soft);
@@ -425,30 +294,11 @@ body {
 }
 
 .us-log-top,
-.us-log-sub,
-.us-metric-row {
+.us-log-sub {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-}
-
-.us-metric-row {
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border-soft);
-  font-size: 0.9rem;
-}
-
-.us-metric-row:last-child {
-  border-bottom: none;
-}
-
-.us-metric-k {
-  color: var(--text-muted);
-}
-
-.us-metric-v {
-  font-weight: 600;
 }
 
 .us-log-act {
@@ -476,7 +326,6 @@ body {
   margin: 4px 0;
 }
 
-/* Secciones plegables (details/summary) */
 .us-disclosure {
   background: var(--bg-surface);
   border: 1px solid var(--border-soft);
@@ -516,7 +365,6 @@ body {
   margin-bottom: 14px;
 }
 
-/* Adaptación de Dropdowns de Dash en modo oscuro */
 [data-theme="dark"] .Select-control,
 [data-theme="dark"] .Select-menu-outer {
   background-color: var(--bg-surface) !important;

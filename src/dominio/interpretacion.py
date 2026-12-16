@@ -1,16 +1,8 @@
-"""Traducción de la condición GEC y de las concentraciones a lenguaje cotidiano («Usuario usual»).
-
-Módulo puro (sin Dash): solo textos y cálculos. Los umbrales y la clasificación siguen viniendo de src/gec.py.
-
-Las equivalencias con cigarrillos son ORIENTATIVAS:
-- 38 µg/m³ de MP2,5 (promedio de 24 h) ≈ 1 cigarrillo al día: ajuste realista que considera ~15 mg de MP2,5
-  por cigarrillo y una jornada mixta combinando tiempo bajo techo y al aire libre.
-- Al trotar se respira más aire que en reposo; se usa un factor moderado de 3,2 (trote recreativo).
-No son una medida médica ni el efecto real sobre la salud de una persona."""
+"""Las equivalencias con cigarrillos son orientativas, no una medida médica."""
 from __future__ import annotations
 
-CIG_PM25_DIA = 38.0   # µg/m³ de MP2,5 en 24 h que equivalen a 1 cigarrillo al día (exposición realista mixta)
-FACTOR_TROTE = 3.2    # veces más aire respirado al trotar a ritmo moderado que en reposo
+CIG_PM25_DIA = 38.0
+FACTOR_TROTE = 3.2
 
 NOTA_EQUIVALENCIA = (
     "Las equivalencias con cigarrillos son orientativas: comparan la masa de partículas finas (MP2,5) "
@@ -28,7 +20,7 @@ NOMBRES = {
 }
 
 DEPORTE = {
-    "Bueno": ("Sí, adelante", "Es un buen día para salir a trotar o hacer deporte al aire libre."),
+    "Bueno": ("Sí", "Puedes trotar o hacer deporte al aire libre sin restricciones."),
     "Regular": ("Con cuidado", "Puedes trotar, pero baja el ritmo y evita las calles con mucho tráfico. Si tienes asma o alergias, elige algo suave."),
     "Alerta": ("Mejor suave", "Prefiere caminar o hacer ejercicio dentro de casa. Si sales a trotar, que sea corto y tranquilo."),
     "Preemergencia": ("Mejor no", "Deja el trote para otro día: al correr respiras mucho más aire y también más contaminación. Haz ejercicio bajo techo."),
@@ -49,71 +41,24 @@ MASCARILLA = {
     "Emergencia": ("Úsala siempre afuera", "N95 o FFP2 bien ajustada, y reduce las salidas al mínimo."),
 }
 
-# CONSEJOS[condición][perfil] = (frase directa, qué conviene, qué evitar)
 CONSEJOS = {
-    "Bueno": {
-        "general": ("Buen día para hacer lo de siempre.", ["Sal a caminar o a la plaza", "Ventila tu casa"], []),
-        "sensibles": ("Puedes salir con tranquilidad.", ["Aprovecha para pasear al aire libre", "Ventila tu casa"], []),
-        "deporte": ("Buen día para entrenar afuera.", ["Trota, anda en bici o juega al aire libre", "Hidrátate como siempre"], []),
-    },
-    "Regular": {
-        "general": ("Aire algo cargado, pero puedes seguir con tu día.", ["Haz tus actividades normales", "Ventila unos minutos"],
-                    ["Ejercicio muy intenso junto a calles con mucho tráfico"]),
-        "sensibles": ("Si eres sensible, toma precauciones.", ["Lleva tus medicamentos si los usas", "Prefiere paseos cortos y tranquilos"],
-                      ["Esfuerzos intensos al aire libre"]),
-        "deporte": ("Entrena, pero con moderación.", ["Baja el ritmo y acorta la sesión", "Elige parques lejos de las avenidas"],
-                    ["Series intensas junto al tráfico"]),
-    },
-    "Alerta": {
-        "general": ("Aire malo: pasa menos tiempo afuera.", ["Haz solo las salidas necesarias, y cortas", "Ventila solo unos minutos"],
-                    ["Ejercicio fuerte afuera", "Usar leña o pellet para calefaccionar"]),
-        "sensibles": ("Niños, personas mayores y quienes tienen problemas respiratorios o del corazón: quédense dentro lo más posible.",
-                      ["Quédate en casa si puedes", "Ten a mano tus medicamentos"], ["Salir sin necesidad", "Juegos o deporte afuera"]),
-        "deporte": ("Hoy, mejor ejercicio bajo techo.", ["Cambia el trote por una rutina en casa o en el gimnasio", "Si sales, que sea corto y suave"],
-                    ["Entrenamientos largos o intensos afuera"]),
-    },
-    "Preemergencia": {
-        "general": ("Aire muy malo: sal solo si es necesario.", ["Mantén las ventanas cerradas", "Usa mascarilla N95 si debes salir"],
-                    ["Hacer ejercicio afuera", "Usar leña o pellet"]),
-        "sensibles": ("Quédate en casa con todo cerrado.", ["Evita salir y pide ayuda para trámites", "Consulta si te cuesta respirar"],
-                      ["Cualquier esfuerzo al aire libre"]),
-        "deporte": ("Hoy no se entrena afuera.", ["Haz actividad suave dentro de casa", "Retoma el trote cuando mejore el aire"],
-                    ["Salir a correr o andar en bici"]),
-    },
-    "Emergencia": {
-        "general": ("Aire peligroso: quédate dentro.", ["Mantén todo cerrado", "Sal solo por algo urgente y con mascarilla N95"],
-                    ["Hacer ejercicio afuera", "Usar leña o pellet"]),
-        "sensibles": ("Quédate dentro y mantén contacto con tu familia.",
-                      ["Ten a mano tus medicamentos", "Llama a Salud Responde (600 360 7777) si te falta el aire"], ["Salir de casa"]),
-        "deporte": ("No hagas ejercicio afuera.", ["Haz estiramientos o actividad muy suave dentro", "Espera a que mejore el aire"],
-                    ["Cualquier entrenamiento al aire libre"]),
-    },
+    "Bueno": ("Buen día para hacer lo de siempre.", ["Sal a caminar o a la plaza", "Ventila tu casa"], []),
+    "Regular": ("Aire algo cargado, pero puedes seguir con tu día.", ["Haz tus actividades normales", "Ventila unos minutos"], ["Ejercicio muy intenso junto a calles con mucho tráfico"]),
+    "Alerta": ("Aire malo: pasa menos tiempo afuera.", ["Haz solo las salidas necesarias, y cortas", "Ventila solo unos minutos"], ["Ejercicio fuerte afuera", "Usar leña o pellet para calefaccionar"]),
+    "Preemergencia": ("Aire muy malo: sal solo si es necesario.", ["Mantén las ventanas cerradas", "Usa mascarilla N95 si debes salir"], ["Hacer ejercicio afuera", "Usar leña o pellet"]),
+    "Emergencia": ("Aire peligroso: quédate dentro.", ["Mantén todo cerrado", "Sal solo por algo urgente y con mascarilla N95"], ["Hacer ejercicio afuera", "Usar leña o pellet"]),
 }
 
 
-def consejo(cond: str, perfil: str = "general"):
-    return CONSEJOS[cond].get(perfil) or CONSEJOS[cond]["general"]
+def consejo(cond: str):
+    return CONSEJOS[cond]
 
 
-def deporte(cond: str):
-    return DEPORTE[cond]
-
-
-def ventanas(cond: str):
-    return VENTANAS[cond]
-
-
-def mascarilla(cond: str):
-    return MASCARILLA[cond]
-
-
-# ---- cigarrillos (orientativo y moderado) ----
 def cigarrillos_dia(pm25: float) -> float:
     return max(pm25, 0.0) / CIG_PM25_DIA
 
 
 def cigarrillos_trote(pm25: float, horas: float = 1.0) -> float:
-    """Fracción de cigarrillo equivalente en partículas inhaladas durante `horas` de trote moderado."""
     return cigarrillos_dia(pm25) * horas * FACTOR_TROTE / 24.0
 
 
@@ -159,42 +104,7 @@ def cig_corto(pm25: float) -> str:
     return f"≈ {_cig(cigs)}/día"
 
 
-# ---- tiempo atmosférico ----
-def sensacion_termica(t_min: float, t_max: float) -> str:
-    if t_max >= 30:
-        return "Día caluroso"
-    if t_max >= 24:
-        return "Día cálido"
-    if t_max >= 15:
-        return "Día templado"
-    if t_max >= 8:
-        return "Día frío"
-    return "Día muy frío"
-
-
-def viento(v_ms: float):
-    """(descripción, efecto sobre el aire) según el viento en m/s."""
-    if v_ms < 1.5:
-        return "Viento muy suave", "Casi no se mueve el aire: el humo y el polvo se quedan cerca del suelo."
-    if v_ms < 3.5:
-        return "Viento moderado", "Ayuda a despejar el aire solo en parte."
-    return "Viento fuerte", "Ayuda a despejar el aire."
-
-
-VENTILACION = {
-    "Buena": "El aire se renueva bien.",
-    "Regular": "El aire se renueva a medias.",
-    "Mala": "El aire casi no se renueva: la contaminación se acumula.",
-}
-INVERSION = "Una capa de aire cálido encierra el aire frío cerca del suelo y atrapa el humo (inversión térmica)."
-
-
-def lluvia(prob: float) -> str:
-    return "Es probable que llueva: la lluvia ayuda a limpiar el aire." if prob >= 50 else "Poca probabilidad de lluvia."
-
-
 def resumen_estacion(cond: str, pm25: float):
-    """Filas (etiqueta, valor, detalle) para la ficha de una estación en lenguaje cotidiano."""
     dep, ven, mas = DEPORTE[cond], VENTANAS[cond], MASCARILLA[cond]
     return [
         ("Aire hoy", NOMBRES[cond], f"Nivel oficial: {cond}"),

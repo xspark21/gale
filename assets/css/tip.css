@@ -1,6 +1,3 @@
-/* tips.css: nivel de detalle (resumen / técnico), tarjetas de hover y enlaces. Usa solo las variables de base.css. */
-
-/* ---- Resumen vs. detalle técnico: lo decide <html data-detail="on|off"> (Shift o botón) ---- */
 :root:not([data-detail="on"]) .tech { display: none !important; }
 :root[data-detail="on"] .brief { display: none !important; }
 
@@ -12,18 +9,16 @@ kbd {
 :root[data-persist="on"] .detail-toggle { border-color: var(--accent); color: var(--accent); }
 :root[data-detail="on"][data-persist="off"] .detail-toggle { border-style: dashed; color: var(--accent); }
 
-/* ---- Enlaces y filas ---- */
 .link:hover { text-decoration-thickness: 2px; }
 .st-link, .data .link { color: inherit; text-underline-offset: 3px; }
-.data tr.linkrow:hover td { background: var(--hover); }
+
 .data td .link { text-decoration: underline; text-decoration-color: var(--line); }
 .data td .link:hover { color: var(--accent); text-decoration-color: var(--accent); }
 .pairs dd .link, .metric-foot .link { text-decoration-color: var(--line); }
 .station-crumb { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
-.station-links { margin-top: 6px; }
+
 .home-hint { color: var(--muted); font-size: 12px; margin-top: 4px; text-align: right; }
 
-/* ---- Indicadores del inicio: toda la celda es un enlace ---- */
 .metric-cell { display: flex; min-width: 0; border-left: 1px solid var(--line); }
 .metric-cell:first-child { border-left: 0; }
 .metric-cell > .metric { flex: 1; border-left: 0; text-decoration: none; color: inherit; }
@@ -32,7 +27,6 @@ kbd {
 .metric-go { opacity: 0; transition: opacity .12s; color: var(--accent); }
 .metric-cell:hover .metric-go { opacity: 1; }
 
-/* ---- Tarjeta flotante ---- */
 #tip-float {
   position: fixed; z-index: 2000; display: none; pointer-events: none; width: max-content; max-width: 340px;
   background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius);
@@ -77,8 +71,7 @@ kbd {
 .tip-li { display: flex; justify-content: space-between; gap: 10px; break-inside: avoid; }
 .tip-foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .tip-foot kbd { margin: 0 2px; }
-/* ---- Botón «Detalle» de la barra: usual.css convierte todo `.navbar .toggle` en un círculo de 38 px (solo el icono
-   de tema), así que este botón no lleva la clase `toggle` y se estiliza aparte como píldora. ---- */
+/* sin la clase .toggle: usual.css la vuelve un círculo de 38 px */
 .navbar .detail-toggle {
   appearance: none; -webkit-appearance: none; height: 38px; padding: 0 16px; border-radius: 999px;
   border: 1px solid var(--line-strong); background-color: var(--surface-2);

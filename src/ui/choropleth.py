@@ -1,4 +1,3 @@
-"""Mapa coroplético de la condición GEC por comuna (data/comunas_chile.geojson) y su leyenda."""
 import json
 import logging
 import unicodedata
@@ -8,7 +7,7 @@ import numpy as np
 import plotly.graph_objects as go
 from dash import html
 
-from src.boletin import gec
+from src.dominio import gec
 from src.paths import COMUNAS_GEOJSON, COMUNAS_SHP_DIR
 
 log = logging.getLogger("choropleth")
@@ -18,8 +17,7 @@ _Choro = go.Choroplethmap if _NEW else go.Choroplethmapbox
 _Scat = go.Scattermap if _NEW else go.Scattermapbox
 _KEY = "map" if _NEW else "mapbox"
 
-# Encuadres continentales por región para evitar que islas oceánicas (Juan Fernández / Rapa Nui)
-# desplacen el mapa hacia el Pacífico.
+# islas oceánicas: sin esto el encuadre se va al Pacífico
 _ENCUADRE_CONTINENTAL = {
     "region de valparaiso": ({"lat": -32.92, "lon": -71.15}, 8.2),
     "region metropolitana de santiago": ({"lat": -33.48, "lon": -70.68}, 9.1),
@@ -73,20 +71,6 @@ def _load() -> tuple:
     return tuple(out)
 
 
-def _f0(v) -> str:
-    return "–" if v != v else f"{v:.0f}"   # NaN: la estación no mide ese contaminante
-
-
-#def _hover(name, g, aqi, est_from=None) -> str:
-#    t = (
-#        f"<b>{name}</b><br>{g['cond']} · MP2,5 {_f0(g['pm25'])} · MP10 {_f0(g['pm10'])} µg/m³ (24 h)"
-#        f"<br>Determina: {g['det']} · ICA {int(round(aqi))}"
-#    )
-#    if est_from:
-#        t += f"<br><i>Valor de la estación más cercana: {est_from}</i>"
-#    return t
-
-
 def _view(st, station, focus, region: str | None = None):
     if focus and focus.get("station") == station:
         row = st[st["estacion"] == station]
@@ -99,7 +83,6 @@ def _view(st, station, focus, region: str | None = None):
     if reg_norm in _ENCUADRE_CONTINENTAL:
         return _ENCUADRE_CONTINENTAL[reg_norm]
 
-    # Filtra estaciones insulares oceánicas (lon < -75.5, p. ej. Juan Fernández) del cálculo de bounding box
     cont = st[st["lon"] > -75.5]
     base = cont if not cont.empty else st
     la, lo = base["lat"].to_numpy(float), base["lon"].to_numpy(float)
@@ -119,7 +102,6 @@ def _geo(feats):
 
 
 def choropleth_figure(latest, theme, station, focus, region, cond24):
-    """`cond24`: salida de gec.condiciones_24h. `latest`: última medición (lat, lon, aqi)."""
     dark = theme == "dark"
     st = latest.dropna(subset=["aqi", "lat", "lon"])
     st = st[st["estacion"].isin(cond24.index)].reset_index(drop=True)
@@ -129,17 +111,15 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
         return fig
 
     allf = _load()
-    # Datos reales (columna `comuna`): se pintan solo las comunas que TIENEN estación (la de peor condición si hay
-    # varias) y no se rellena el resto con la más cercana: eso sería una estimación, y se hará aparte.
+    # solo se pintan comunas con estación; rellenar las demás sería una estimación
     por_comuna = "comuna" in st.columns
     if por_comuna:
         peor = st.assign(_n=st["estacion"].map(cond24["nivel"])).sort_values("_n", kind="stable")
-        info = {_norm(r["comuna"]): r for _, r in peor.iterrows()}   # el último (mayor nivel) pisa a los anteriores
+        info = {_norm(r["comuna"]): r for _, r in peor.iterrows()}  # el de mayor nivel queda al final y pisa a los demás
         feats = [f for f in allf if f["key"] in info]
     else:
         info = {_norm(r["estacion"]): r for _, r in st.iterrows()}
         feats = [f for f in allf if f["region"] == _norm(region or "")] or [f for f in allf if f["key"] in info]
-        # Excluye polígonos insulares oceánicos para mantener foco continental limpio
         feats = [f for f in feats if f["clon"] > -75.5] or feats
 
     st_cont = st[st["lon"] > -75.5].reset_index(drop=True)
@@ -147,16 +127,15 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
 
     la, lo = st_ref["lat"].to_numpy(float), st_ref["lon"].to_numpy(float)
     cos = np.cos(np.radians(la.mean()))
-    ids, z, hov, cd = [], [], [], []
+    ids, z, cd = [], [], []
     for f in feats:
-        r, src = info.get(f["key"]), None
+        r = info.get(f["key"])
         if r is None:
             i = int(np.argmin((la - f["clat"]) ** 2 + ((lo - f["clon"]) * cos) ** 2))
-            r, src = st_ref.iloc[i], st_ref.iloc[i]["estacion"]
+            r = st_ref.iloc[i]
         g = cond24.loc[r["estacion"]]
         ids.append(f["key"])
         z.append(int(g["nivel"]))
-        #hov.append(_hover(f["name"], g, r["aqi"], src))
         cd.append(r["estacion"])
 
     n = len(gec.CONDICIONES)
@@ -172,8 +151,7 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
             colorscale=scale,
             showscale=False,
             marker={"opacity": 0.84, "line": line},
-            hovertext=hov,
-            hoverinfo="text",
+            hoverinfo="skip",
             customdata=cd,
             name="Comunas",
         ))
@@ -193,7 +171,6 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
         mode="markers",
         marker={"size": 7 if por_comuna else 5.5,
                 "color": [gec.color(cond24.loc[e, "cond"]) for e in st_ref["estacion"]] if por_comuna else "#ffffff"},
-        #hovertext=[_hover(r["estacion"], cond24.loc[r["estacion"]], r["aqi"]) for _, r in st_ref.iterrows()],
         hoverinfo="text",
         customdata=st_ref["estacion"].tolist(),
         showlegend=False,
@@ -211,7 +188,6 @@ def choropleth_figure(latest, theme, station, focus, region, cond24):
             text=[f"{station} · {g['cond']}"],
             textposition="top center",
             textfont={"size": 12, "color": "#edf1eb" if dark else "#1c221a"},
-            #hovertext=[_hover(station, g, r["aqi"])],
             hoverinfo="text",
             customdata=[station],
             showlegend=False,

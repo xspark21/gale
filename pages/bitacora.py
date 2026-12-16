@@ -1,83 +1,35 @@
-﻿"""Página de cuenta y bitácora personal para trekking, caminatas y trotes."""
 from __future__ import annotations
 
 import calendar
 
 import dash
+import flask
 import plotly.express as px
-from dash import (
-    ALL,
-    Input,
-    Output,
-    State,
-    callback,
-    clientside_callback,
-    ctx,
-    dcc,
-    html,
-)
+from dash import ALL, Input, Output, State, callback, ctx, dcc, html
 from dash.exceptions import PreventUpdate
 
-from src.boletin.mapa_estaciones import resolver_estaciones
-from src.boletin.prototipo import (
-    cargar_catalogo,
-    clasificar,
-    estado_de_escenario,
-    hoy_local,
-    obtener_estado,
-    parse_estado,
-)
-from src.dominio import aire_regional, bitacora, lugares
+from src.datos.series import DEFAULT_REGION
+from src.dominio import bitacora, lugares
+from src.dominio.aire_lugar import aire_en
 from src.dominio.exposicion import PERFILES_ACTIVIDAD, estimar_exposicion
+from src.dominio.hora import hoy_local
 from src.ui.mascota import NOMBRE_MASCOTA, comp_mascota_reactiva
 
 dash.register_page(__name__, path="/bitacora", name="Mi Bitácora", order=4)
 
 
-def _opciones_escenario():
-    catalogo = cargar_catalogo()
-    return [{"label": "Estado activo hoy", "value": "__activo__"}] + [
-        {"label": v.get("nombre", k), "value": k}
-        for k, v in catalogo.items()
-        if isinstance(v, dict)
-    ]
+def _usuario(session) -> str | None:
+    """bit-session es editable por el usuario; manda la cookie firmada."""
+    u = flask.session.get("usuario")
+    if not u or not isinstance(session, dict) or session.get("usuario") != u:
+        return None
+    return u
 
 
-def _resolver_aire_contexto(escenario_clave: str | None, comuna_lugar: str | None):
-    try:
-        if escenario_clave and escenario_clave != "__activo__":
-            raw = estado_de_escenario(escenario_clave)
-            est = parse_estado(raw, hoy_local())
-        else:
-            est = obtener_estado(hoy_local())
-        _, _, pron = est.dias[0]
-        pm10, pm25 = pron.pm10, pron.pm25
-        fuente = est.fuente or "Pronóstico RM"
-    except Exception:  # noqa: BLE001
-        pm10, pm25, fuente = 135.0, 55.0, "Referencia base"
-
-    estaciones = resolver_estaciones(pm10, pm25)
-    lugar = (comuna_lugar or "").strip().lower()
-    elegida = None
-    if lugar:
-        for e in estaciones:
-            if e["comuna"].lower() in lugar or lugar in e["comuna"].lower():
-                elegida = e
-                break
-    if elegida is None and estaciones:
-        elegida = min(estaciones, key=lambda x: x["icap"])
-
-    if elegida:
-        pm25_ref = float(elegida["pm25"])
-        pm10_ref = float(elegida["pm10"])
-        cond_ref = elegida["condicion"]
-        fuente_txt = f"{fuente} · Estación {elegida['comuna']}"
-    else:
-        pm25_ref, pm10_ref = pm25, pm10
-        cond_ref = clasificar(pm10, pm25).condicion
-        fuente_txt = fuente
-
-    return pm25_ref, pm10_ref, cond_ref, fuente_txt
+def _abrir_sesion(ses: dict) -> dict:
+    flask.session["usuario"] = ses["usuario"]
+    flask.session.permanent = True
+    return ses
 
 
 MESES = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
@@ -140,7 +92,7 @@ def _mapa_lugares(usuario: str, tema: str | None):
         zoom=zoom, center={"lat": sum(lats) / len(lats), "lon": sum(lons) / len(lons)},
         color_discrete_sequence=["#2e9e6b"],
     )
-    if hasattr(px, "scatter_map"):          # Plotly >= 5.24
+    if hasattr(px, "scatter_map"):
         fig = px.scatter_map(puntos, map_style=estilo, **kwargs)
     else:
         fig = px.scatter_mapbox(puntos, mapbox_style=estilo, **kwargs)
@@ -148,28 +100,16 @@ def _mapa_lugares(usuario: str, tema: str | None):
     return html.Div([dcc.Graph(figure=fig, config={"displayModeBar": False}), nota or ""])
 
 
-def _aire_para(sel: dict, escenario: str | None, region_barra: str | None):
-    """(pm25, pm10, condición, fuente, aviso).
-
-    RM: pronóstico y estaciones del boletín (como antes). Otras regiones: aire observado más reciente de la
-    región del lugar (src.datos.series). `aviso` es True solo si el lugar está fuera de la RM y no hubo datos.
-    """
+def _aire_para(sel: dict, region_barra: str | None) -> dict | None:
     lat, lon = sel.get("lat"), sel.get("lon")
     coords = (lat, lon) if lat is not None and lon is not None else bitacora._resolver_coords(
         {"comuna_lugar": sel.get("nombre", "")})
-    region = aire_regional.region_del_lugar(*coords) if coords else None
-    region = region or region_barra  # lugar sin ubicación: se usa la región de la barra superior
-    if region and lugares.region_de(region) != "metropolitana":
-        ctx_reg = aire_regional.contexto(region, coords)
-        if ctx_reg:
-            return ctx_reg["pm25"], ctx_reg["pm10"], ctx_reg["condicion"], ctx_reg["fuente"], False
-    return (*_resolver_aire_contexto(escenario, sel.get("nombre")), lugares.fuera_de_rm(sel))
+    return aire_en(coords, region_barra or DEFAULT_REGION)
 
 
 layout = html.Div(
     id="bit-root",
     className="bl us-page",
-    **{"data-theme": "light"},
     children=[
         dcc.Store(id="bit-session", storage_type="local"),
         dcc.Store(id="bit-refresh", data=0),
@@ -181,7 +121,7 @@ layout = html.Div(
             ]),
             comp_mascota_reactiva(
                 condicion="Bueno",
-                frase_personalizada=f"{NOMBRE_MASCOTA} descuenta partículas según la altitud de tu ruta.",
+                frase_personalizada="La dosis estimada baja con la altitud de la ruta.",
             ),
         ], className="bl-top"),
         html.Div(id="bit-auth-area"),
@@ -237,14 +177,6 @@ layout = html.Div(
                             dcc.Input(id="bit-altitud", type="number", placeholder="Ej. 1650", min=0, max=6500, className="us-input"),
                         ]),
                     ]),
-                    html.Label("Escenario de referencia del aire", className="us-label"),
-                    dcc.Dropdown(
-                        id="bit-escenario",
-                        options=_opciones_escenario(),
-                        value="__activo__",
-                        clearable=False,
-                        style={"marginBottom": "10px"},
-                    ),
                     html.Div(id="bit-preview-dosis"),
                     html.Label("Notas de ruta", className="us-label"),
                     dcc.Textarea(
@@ -288,20 +220,6 @@ layout = html.Div(
 )
 
 
-clientside_callback(
-    """
-    function(currentTheme) {
-        const theme = (currentTheme === 'dark' || currentTheme === 'light') ? currentTheme : 'light';
-        document.documentElement.setAttribute('data-theme', theme);
-        return theme;
-    }
-    """,
-    Output("bit-root", "data-theme", allow_duplicate=True),
-    Input("theme", "data"),
-    prevent_initial_call="initial_duplicate",
-)
-
-
 @callback(
     Output("bit-auth-area", "children"),
     Output("bit-workspace", "style"),
@@ -309,9 +227,9 @@ clientside_callback(
     Input("bit-session", "data"),
 )
 def _render_sesion(session):
-    if isinstance(session, dict) and session.get("usuario"):
+    if _usuario(session):
         banner = html.Div([
-            html.Strong(session.get("nombre", session["usuario"])),
+            html.Strong(session.get("nombre", _usuario(session))),
             html.Span(f" · @{session['usuario']}", className="us-section-meta"),
         ])
         return html.Div(), {"display": "block"}, banner
@@ -355,7 +273,7 @@ def _login(n, user, pwd):
     ok, msg, ses = bitacora.autenticar_usuario(user, pwd)
     if not ok:
         return dash.no_update, html.P(msg, className="bl-note", style={"color": "#bf3b3b"})
-    return ses, ""
+    return _abrir_sesion(ses), ""
 
 
 @callback(
@@ -374,7 +292,7 @@ def _register(n, user, name, pwd):
     if not ok:
         return dash.no_update, html.P(msg, className="bl-note", style={"color": "#bf3b3b"})
     _, _, ses = bitacora.autenticar_usuario(user, pwd)
-    return ses, ""
+    return _abrir_sesion(ses), ""
 
 
 @callback(
@@ -385,13 +303,15 @@ def _register(n, user, name, pwd):
 def _logout(n):
     if not n:
         raise PreventUpdate
+    flask.session.pop("usuario", None)
+    return None
 
 
 def _opcion_lugar(l: dict, consulta: str) -> dict:
     det = lugares.detalle_region(l)
     op = {"label": f"{l['nombre']} · {l['tipo']}" + (f" · {det}" if det else ""), "value": lugares.codificar(l)}
     if consulta:
-        op["search"] = consulta  # el filtro del Dropdown no debe ocultar resultados que vienen del servidor
+        op["search"] = consulta  # sin esto el Dropdown oculta los resultados del servidor
     return op
 
 
@@ -399,15 +319,15 @@ def _opcion_lugar(l: dict, consulta: str) -> dict:
     Output("bit-lugar", "options"),
     Output("bit-lugar-hint", "children"),
     Input("bit-lugar", "search_value"),
-    Input("region-select", "value"),  # selector de región de la barra superior (src/ui/layout.py)
+    Input("region-select", "value"),
     State("bit-lugar", "value"),
 )
 def _buscar_lugar(consulta, region_nombre, actual):
-    region = lugares.region_de(region_nombre)  # «Región de Valparaíso» -> "valparaiso"
+    region = lugares.region_de(region_nombre)
     consulta = (consulta or "").strip()
     resultados, estado = lugares.buscar(consulta, region=region)
     opciones = [_opcion_lugar(l, consulta) for l in resultados]
-    if len(consulta) >= 2:  # permite usar el texto tal cual (sin ubicación exacta, p. ej. sin internet)
+    if len(consulta) >= 2:
         opciones.append({"label": f"Usar «{consulta}» (ubicación aproximada)",
                          "value": lugares.codificar({"nombre": consulta}), "search": consulta})
     if actual and all(o["value"] != actual for o in opciones):
@@ -428,37 +348,33 @@ def _buscar_lugar(consulta, region_nombre, actual):
     Input("bit-duracion", "value"),
     Input("bit-distancia", "value"),
     Input("bit-altitud", "value"),
-    Input("bit-escenario", "value"),
     State("region-select", "value"),
 )
-def _preview_exposicion(act, lugar, dur, dist, alt, esc, region_barra):
+def _preview_exposicion(act, lugar, dur, dist, alt, region_barra):
     sel = lugares.decodificar(lugar)
-    lugar = sel["nombre"]
-    pm25_ref, pm10_ref, cond_ref, fuente_txt, aviso = _aire_para(sel, esc, region_barra)
+    aire = _aire_para(sel, region_barra)
+    if aire is None:
+        return html.Div("No hay mediciones de aire para estimar la dosis en este lugar.", className="us-dose-callout")
     exp = estimar_exposicion(
         actividad=act or "Trekking",
-        pm25_base=pm25_ref,
-        pm10_base=pm10_ref,
-        condicion=cond_ref,
+        pm25_base=aire["pm25"],
+        pm10_base=aire["pm10"],
+        condicion=aire["condicion"],
         duracion_min=float(dur) if dur else None,
         distancia_km=float(dist) if dist else None,
         altitud_m=float(alt) if alt else None,
-        comuna_lugar=lugar or "",
+        comuna_lugar=sel["nombre"] or "",
     )
     return html.Div(className="us-dose-callout", children=[
         html.Div(
-            f"Estimación: {exp.pm25_inhalado_ug:g} µg MP2,5 inhalados · Aire {exp.pureza_relativa_pct:.0f}% más limpio que el fondo",
+            f"Estimación: {exp.pm25_inhalado_ug:g} µg de MP2,5 inhalados"
+            + (f" · {exp.pureza_relativa_pct:.0f} % menos MP2,5 que en el valle por la altitud" if exp.pureza_relativa_pct else ""),
             className="us-dose-figure",
         ),
         html.Div(
-            f"Altitud estimada: {exp.altitud_m:.0f} m · Condición base: {cond_ref} ({fuente_txt})",
+            f"Altitud estimada: {exp.altitud_m:.0f} m · Condición base: {aire['condicion']} ({aire['fuente']})",
             className="us-dose-context",
         ),
-        *([html.Div(
-            "Este lugar está fuera de la Región Metropolitana y no hay datos de aire de su región: "
-            "se usa la referencia de la RM, así que la dosis es solo orientativa.",
-            className="us-dose-context",
-        )] if aviso else []),
     ])
 
 
@@ -473,31 +389,32 @@ def _preview_exposicion(act, lugar, dur, dist, alt, esc, region_barra):
     State("bit-duracion", "value"),
     State("bit-distancia", "value"),
     State("bit-altitud", "value"),
-    State("bit-escenario", "value"),
     State("bit-notas", "value"),
     State("bit-refresh", "data"),
     State("region-select", "value"),
     prevent_initial_call=True,
 )
-def _guardar_salida(n, session, fecha, lugar, act, dur, dist, alt, esc, notas, ref, region_barra):
-    if not n or not isinstance(session, dict) or not session.get("usuario"):
+def _guardar_salida(n, session, fecha, lugar, act, dur, dist, alt, notas, ref, region_barra):
+    if not n or not _usuario(session):
         raise PreventUpdate
     sel = lugares.decodificar(lugar)
-    lugar = sel["nombre"]
-    pm25_ref, pm10_ref, cond_ref, fuente_txt, aviso = _aire_para(sel, esc, region_barra)
+    aire = _aire_para(sel, region_barra)
+    if aire is None:
+        return html.P("No hay mediciones de aire para este lugar: no se puede estimar la dosis.", className="bl-note",
+                      style={"color": "#bf3b3b"}), dash.no_update
     ok, msg = bitacora.agregar_registro(
-        usuario=session["usuario"],
+        usuario=_usuario(session),
         fecha=fecha,
-        comuna_lugar=lugar,
+        comuna_lugar=sel["nombre"],
         actividad=act,
         notas=notas,
         duracion_min=dur,
         distancia_km=dist,
         altitud_m=alt,
-        pm25_ref=pm25_ref,
-        pm10_ref=pm10_ref,
-        condicion_ref=cond_ref,
-        fuente_aire=fuente_txt + (" · referencia RM (lugar fuera de la RM)" if aviso else ""),
+        pm25_ref=aire["pm25"],
+        pm10_ref=aire["pm10"],
+        condicion_ref=aire["condicion"],
+        fuente_aire=aire["fuente"],
         lat=sel["lat"],
         lon=sel["lon"],
     )
@@ -516,9 +433,9 @@ def _guardar_salida(n, session, fecha, lugar, act, dur, dist, alt, esc, notas, r
 def _borrar_salida(clicks, session, ref):
     if not any(clicks or []) or not isinstance(ctx.triggered_id, dict):
         raise PreventUpdate
-    if not isinstance(session, dict) or not session.get("usuario"):
+    if not _usuario(session):
         raise PreventUpdate
-    bitacora.eliminar_registro(session["usuario"], ctx.triggered_id["id"])
+    bitacora.eliminar_registro(_usuario(session), ctx.triggered_id["id"])
     return (ref or 0) + 1
 
 
@@ -529,9 +446,9 @@ def _borrar_salida(clicks, session, ref):
     Input("bit-refresh", "data"),
 )
 def _listar_salidas(session, _):
-    if not isinstance(session, dict) or not session.get("usuario"):
+    if not _usuario(session):
         return html.P("Inicia sesión para ver tus salidas.", className="bl-note"), ""
-    regs = bitacora.listar_registros(session["usuario"])
+    regs = bitacora.listar_registros(_usuario(session))
     if not regs:
         return html.P("Aún no tienes rutas registradas. Guarda tu primera salida a la izquierda.", className="bl-note"), "0 salidas"
 
@@ -548,7 +465,7 @@ def _listar_salidas(session, _):
             ]),
             html.Div(
                 f"{r.get('duracion_min', 0):g} min{dist_txt} · {r.get('altitud_m', 0):g} m s. n. m. "
-                f"(+{r.get('pureza_relativa_pct', 0):.0f}% pureza) · {r.get('pm25_inhalado_ug', 0):g} µg MP2,5",
+                f"(−{r.get('pureza_relativa_pct', 0):.0f} % por altitud) · {r.get('pm25_inhalado_ug', 0):g} µg MP2,5",
                 className="us-log-dose",
             ),
             html.Div(className="us-log-sub", children=[
@@ -587,10 +504,10 @@ def _navegar_mes(_prev, _next, actual):
     Input("bit-cal-mes", "data"),
 )
 def _render_calendario(session, _, cal):
-    if not isinstance(session, dict) or not session.get("usuario") or not isinstance(cal, dict):
+    if not _usuario(session) or not isinstance(cal, dict):
         raise PreventUpdate
     anio, mes = cal["anio"], cal["mes"]
-    return _calendario(session["usuario"], anio, mes), f"{MESES[mes].capitalize()} {anio}"
+    return _calendario(_usuario(session), anio, mes), f"{MESES[mes].capitalize()} {anio}"
 
 
 @callback(
@@ -600,6 +517,6 @@ def _render_calendario(session, _, cal):
     Input("theme", "data"),
 )
 def _render_mapa(session, _, tema):
-    if not isinstance(session, dict) or not session.get("usuario"):
+    if not _usuario(session):
         raise PreventUpdate
-    return _mapa_lugares(session["usuario"], tema)
+    return _mapa_lugares(_usuario(session), tema)

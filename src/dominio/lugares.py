@@ -1,10 +1,3 @@
-"""Búsqueda de lugares para la bitácora: comunas (GeoJSON), catálogo propio y OpenStreetMap.
-
-Orden: primero lo local (rápido y sin internet); OpenStreetMap solo como respaldo cuando lo
-local da pocos resultados. Si no hay conexión, la búsqueda sigue funcionando con lo local.
-La región activa (la del selector de la barra superior) solo prioriza: sus lugares salen primero,
-pero se puede registrar una salida en cualquier parte de Chile.
-"""
 from __future__ import annotations
 
 import json
@@ -15,22 +8,21 @@ import urllib.parse
 import urllib.request
 from functools import lru_cache
 
-from src.dominio.bitacora import _bbox_centro, _norm, _resolver_coords
+from src.dominio.bitacora import _bbox_centro, _norm
 from src.paths import CATALOGO, COMUNAS_GEOJSON
 
 LUGARES_JSON = CATALOGO / "lugares.json"
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search")
-# La política de Nominatim exige identificar la app. Pon aquí un contacto real (o usa la variable de entorno).
-USER_AGENT = os.environ.get("NOMINATIM_UA", "AireRM-Bitacora/1.0 (contacto: tu-correo@ejemplo.cl)")
+# La política de Nominatim exige identificar la app con un contacto real: defínelo en NOMINATIM_UA al desplegar.
+USER_AGENT = os.environ.get("NOMINATIM_UA", "Gale-Bitacora/1.0")
 TIMEOUT_S = 3.0
-DEBOUNCE_S = 0.45      # espera a que el usuario deje de teclear antes de consultar
-INTERVALO_S = 1.1      # Nominatim permite como máximo 1 consulta por segundo
-MIN_OSM = 3            # caracteres mínimos para consultar OSM
+DEBOUNCE_S = 0.45
+INTERVALO_S = 1.1  # Nominatim permite 1 consulta por segundo
+MIN_OSM = 3
 LIMITE = 8
 
-# ───────────── regiones ─────────────
 
-REGIONES_ORDEN = [  # de norte a sur: (clave, nombre)
+REGIONES_ORDEN = [
     ("arica", "Arica y Parinacota"), ("tarapaca", "Tarapacá"), ("antofagasta", "Antofagasta"),
     ("atacama", "Atacama"), ("coquimbo", "Coquimbo"), ("valparaiso", "Valparaíso"),
     ("metropolitana", "Metropolitana de Santiago"), ("ohiggins", "O'Higgins"), ("maule", "Maule"),
@@ -48,7 +40,7 @@ _CLAVES_NOMBRE = ("comuna", "nom_com", "nombre_comuna", "nom_comuna", "nombre", 
 
 
 def region_de(valor) -> str | None:
-    """Clave de región a partir de un nombre ('Región de Valparaíso') o un código CUT (5)."""
+    """Acepta nombre de región o código CUT."""
     if valor is None:
         return None
     crudo = str(valor).strip()
@@ -62,8 +54,6 @@ def _prop(props: dict, claves) -> object:
     bajas = {k.lower(): v for k, v in props.items()}
     return next((bajas[c] for c in claves if bajas.get(c) not in (None, "")), None)
 
-
-# ───────────── local ─────────────
 
 @lru_cache(maxsize=1)
 def _locales() -> tuple[dict, ...]:
@@ -93,7 +83,6 @@ def _locales() -> tuple[dict, ...]:
 
 
 def comunas_con_region() -> bool:
-    """False si el GeoJSON no trae una propiedad de región reconocible (no se puede filtrar comunas)."""
     return any(l["fuente"] == "comuna" and l["region"] for l in _locales())
 
 
@@ -111,7 +100,6 @@ def populares(n: int = 12, region: str | None = None) -> list[dict]:
 
 
 def buscar_locales(consulta: str, limite: int = LIMITE, region: str | None = None) -> list[dict]:
-    """Coincidencias locales; si hay `region`, los lugares de esa región van primero."""
     palabras = [_norm(p) for p in consulta.split() if _norm(p)]
     if not palabras:
         return []
@@ -124,8 +112,6 @@ def buscar_locales(consulta: str, limite: int = LIMITE, region: str | None = Non
     hallados.sort(key=lambda t: t[:3])
     return [l for *_, l in hallados[:limite]]
 
-
-# ───────────── OpenStreetMap (Nominatim) ─────────────
 
 _lock = threading.Lock()
 _lock_token = threading.Lock()
@@ -157,7 +143,6 @@ def _parsear_osm(datos) -> list[dict]:
 
 
 def _consultar_osm(consulta: str) -> list[dict] | None:
-    """Lista de lugares de todo Chile; None si no hay conexión o el servicio falló."""
     global _token, _ultimo
     clave = _norm(consulta)
     if clave in _cache:
@@ -166,7 +151,7 @@ def _consultar_osm(consulta: str) -> list[dict] | None:
         _token += 1
         mio = _token
     time.sleep(DEBOUNCE_S)
-    if mio != _token:          # el usuario siguió escribiendo: esta consulta ya no sirve
+    if mio != _token:  # el usuario siguió escribiendo
         return []
     with _lock:
         espera = INTERVALO_S - (time.monotonic() - _ultimo)
@@ -183,7 +168,7 @@ def _consultar_osm(consulta: str) -> list[dict] | None:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
                 datos = json.loads(resp.read().decode("utf-8"))
-        except (OSError, ValueError):   # URLError y timeouts son OSError
+        except (OSError, ValueError):  # URLError y los timeouts son OSError
             return None
     res = _parsear_osm(datos)
     if len(_cache) > 500:
@@ -192,10 +177,8 @@ def _consultar_osm(consulta: str) -> list[dict] | None:
     return res
 
 
-# ───────────── API pública ─────────────
-
 def buscar(consulta: str, region: str | None = None, limite: int = LIMITE) -> tuple[list[dict], str]:
-    """(lugares, estado_osm). estado_osm: 'ok' | 'sin_conexion' | 'omitido'."""
+    """estado_osm: ok, sin_conexion u omitido."""
     q = (consulta or "").strip()
     if len(_norm(q)) < 2:
         return populares(region=region), "omitido"
@@ -209,7 +192,7 @@ def buscar(consulta: str, region: str | None = None, limite: int = LIMITE) -> tu
             estado = "ok"
             vistos = {_norm(l["nombre"]) for l in res}
             res += [l for l in osm if _norm(l["nombre"]) not in vistos]
-    if region:  # orden estable: primero la región activa
+    if region:
         res.sort(key=lambda l: l.get("region") != region)
     return res[:limite], estado
 
@@ -218,23 +201,7 @@ def detalle_region(lugar: dict) -> str:
     return NOMBRE_REGION.get(lugar.get("region") or "", "")
 
 
-# Rectángulo aproximado de la Región Metropolitana (solo para avisar que la referencia de aire es de la RM).
-_RM = (-34.35, -32.85, -71.75, -69.75)
-
-
-def fuera_de_rm(sel: dict) -> bool:
-    """True si el lugar elegido está claramente fuera de la RM (False si no se puede ubicar)."""
-    lat, lon = sel.get("lat"), sel.get("lon")
-    if lat is None or lon is None:
-        c = _resolver_coords({"comuna_lugar": sel.get("nombre", "")})
-        if not c:
-            return False
-        lat, lon = c
-    return not (_RM[0] <= lat <= _RM[1] and _RM[2] <= lon <= _RM[3])
-
-
 def codificar(lugar: dict) -> str:
-    """Valor para el Dropdown: texto JSON con nombre y coordenadas."""
     d = {"n": lugar["nombre"]}
     if lugar.get("lat") is not None and lugar.get("lon") is not None:
         d["lat"], d["lon"] = round(float(lugar["lat"]), 5), round(float(lugar["lon"]), 5)
@@ -242,7 +209,7 @@ def codificar(lugar: dict) -> str:
 
 
 def decodificar(valor) -> dict:
-    """{'nombre', 'lat', 'lon'}; acepta también texto plano (registros o valores antiguos)."""
+    """Acepta también texto plano de registros antiguos."""
     if isinstance(valor, str) and valor.startswith("{"):
         try:
             d = json.loads(valor)

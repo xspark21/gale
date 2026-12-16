@@ -1,44 +1,35 @@
-/* tips.js: nivel de detalle (Shift o botón) y tarjeta flotante al pasar el mouse.
- * - Shift mantenido = detalle temporal; el botón del navbar lo deja fijo (se recuerda en localStorage).
- * - Las tarjetas se generan en el servidor (src/tips.py) y viven ocultas en #tip-bank; aquí solo se clonan.
- * - Fuentes de hover: cualquier elemento con data-tip="<clave>" y los puntos de los mapas (Plotly). */
 (function () {
   var root = document.documentElement;
   var state = { persist: root.getAttribute('data-persist') === 'on', shift: false, x: 0, y: 0, src: null, mode: null };
   var card = document.createElement('div');
   card.id = 'tip-float';
   document.body.appendChild(card);
-// 1. La función que actualiza los tooltips
 function apply() {
-  // Lee si el botón de Dash (Python) activó el modo técnico
   const isTecnico = document.documentElement.getAttribute('data-modo') === 'tecnico';
   
-  // Sincroniza el estado interno para que no se pelee con Shift
   state.persist = isTecnico;
   
-  // Actualiza los atributos del HTML
   document.documentElement.setAttribute('data-persist', state.persist ? 'on' : 'off');
   document.documentElement.setAttribute('data-detail', (state.persist || state.shift) ? 'on' : 'off');
   
   if (card.style.display === 'block') place();
 }
 
-// 2. Capturamos Shift a nivel global (con true para que ningún input se lo robe)
+// en captura, para que ningún input se quede con el Shift
 window.addEventListener('keydown', function(e) {
   if (e.key === 'Shift' && !state.shift) {
     state.shift = true;
     apply();
   }
-}, true); // <- El 'true' es la magia aquí
+}, true);
 
 window.addEventListener('keyup', function(e) {
   if (e.key === 'Shift' && state.shift) {
     state.shift = false;
     apply();
   }
-}, true); // <- Aquí también
+}, true);
 
-// 3. Escuchamos cuando Dash cambie el modo (al presionar el botón)
 const observer = new MutationObserver(function(mutations) {
   mutations.forEach(function(m) {
     if (m.attributeName === 'data-modo') {
@@ -48,7 +39,6 @@ const observer = new MutationObserver(function(mutations) {
 });
 observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-modo'] });
 
-// 4. Ejecutamos al inicio
 apply();
 
   function place() {
@@ -94,7 +84,6 @@ document.addEventListener('keyup', function(e) {
   }
 });
 
-  /* ---- Hover sobre elementos del DOM ---- */
   document.addEventListener('mouseover', function (e) {
     var t = e.target.closest ? e.target : e.target.parentElement;
     var el = t && t.closest('[data-tip]');
@@ -105,7 +94,7 @@ document.addEventListener('keyup', function(e) {
       hide();
     }
   });
-  // mousemove se dispara decenas de veces por segundo; place() lee tamaños (fuerza layout), así que 1 vez por frame
+  // place() fuerza layout: una vez por frame
   var moving = false;
   document.addEventListener('mousemove', function (e) {
     if (card.style.display !== 'block') return;
@@ -114,10 +103,9 @@ document.addEventListener('keyup', function(e) {
     moving = true;
     requestAnimationFrame(function () { moving = false; place(); });
   }, { passive: true });
-  // 'mouseleave' no burbujea hasta document: hay que escucharlo en <html>
+  // mouseleave no burbujea hasta document
   document.documentElement.addEventListener('mouseleave', hide);
 
-  /* ---- Hover sobre los mapas (Plotly): customdata = nombre de la estación ---- */
   function bindPlotly() {
     document.querySelectorAll('.js-plotly-plot').forEach(function (gd) {
       var host = gd.closest('[id$="-map"]');
@@ -143,7 +131,6 @@ document.addEventListener('keyup', function(e) {
   bindPlotly();
 })();
 
-// Escucha cuando Dash cambia data-modo en el HTML y actualiza los tooltips
 const observer = new MutationObserver(function(mutations) {
   mutations.forEach(function(mutation) {
     if (mutation.attributeName === 'data-modo') {

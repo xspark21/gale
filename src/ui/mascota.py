@@ -1,4 +1,3 @@
-"""Mascota reactiva Gale (nube canchera) para la aplicación."""
 from __future__ import annotations
 
 from urllib.parse import quote
@@ -50,9 +49,9 @@ def _svg_data_uri(svg_markup: str) -> str:
     return "data:image/svg+xml;utf8," + quote(svg_markup.strip())
 
 
-def _svg_nube_canchera(
+def _svg_nube(
     condicion: str,
-    prob_lluvia: float = 0.0,
+    llueve: bool = False,
     humedad: float = 50.0,
     viento_ms: float = 2.0,
     size: int = 66,
@@ -63,7 +62,7 @@ def _svg_nube_canchera(
     height = int(round(size * 0.83))
 
     extras_svg = ""
-    if prob_lluvia >= 45:
+    if llueve:
         extras_svg = (
             '<line x1="34" y1="68" x2="31" y2="75" stroke="#3b82f6" stroke-width="2.4" stroke-linecap="round"/>'
             '<line x1="48" y1="69" x2="45" y2="76" stroke="#3b82f6" stroke-width="2.4" stroke-linecap="round"/>'
@@ -151,12 +150,11 @@ def _svg_nube_canchera(
 
 def comp_mascota_reactiva(
     condicion: str = "Bueno",
-    prob_lluvia: float = 0.0,
+    llueve: bool = False,
     humedad: float = 50.0,
     viento_ms: float = 2.0,
     frase_personalizada: str | None = None,
 ) -> html.Div:
-    """Emblema nítido y con carácter de Gale (nube canchera) sin aplastar el encabezado."""
     cond = condicion if condicion in _PALETA_NUBE else "Bueno"
     pal = _PALETA_NUBE[cond]
     tooltip = frase_personalizada or f"{NOMBRE_MASCOTA} · {pal['etiqueta']}"
@@ -174,7 +172,7 @@ def comp_mascota_reactiva(
             "backgroundColor": "var(--surface, #ffffff)",
         },
         children=[
-            _svg_nube_canchera(cond, prob_lluvia=prob_lluvia, humedad=humedad, viento_ms=viento_ms, size=66),
+            _svg_nube(cond, llueve=llueve, humedad=humedad, viento_ms=viento_ms, size=66),
             html.Div(
                 style={"display": "flex", "flexDirection": "column", "gap": "2px", "lineHeight": "1.18"},
                 children=[

@@ -1,11 +1,3 @@
-/* ============================================================================
-   PALETA BASE (CIELO) — única fuente de color de la app.
-   Los demás .css solo consumen estas variables; no definas colores fuera de aquí.
-   ============================================================================ */
-/* ============================================================================
-   PALETA BASE (iOS) — única fuente de color de la app.
-   --accent: texto e íconos interactivos. --accent-fill: fondo de botones con texto blanco.
-   ============================================================================ */
 :root,
 [data-theme="light"] {
   --bg: #f2f2f7; --surface: #ffffff; --surface-2: #f2f2f7; --hover: #ececf1;
@@ -39,8 +31,7 @@
   color-scheme: dark;
 }
 
-/* Nombres heredados de usual.css y boletin.css (y de estilos en línea que los usen).
-   Se declaran también en [data-theme] para que sigan al tema aunque no esté en <html>. */
+/* Alias heredados; se declaran en [data-theme] para que sigan al tema fuera de <html>. */
 :root,
 [data-theme] {
   --text: var(--fg); --text-main: var(--fg); --text-muted: var(--muted);
@@ -53,7 +44,6 @@
   --sky-grad: linear-gradient(180deg, var(--sky-soft) 0%, transparent 100%);
 }
 
-/* Medidas y tipografía (no cambian con el tema) */
 :root {
   --radius: 14px; --radius-sm: 8px;
   --ease: .18s ease;

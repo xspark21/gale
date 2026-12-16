@@ -1,11 +1,3 @@
-/* assets/contextual-help.js
- * Ayuda contextual:
- *  - Shift + cursor: tooltip flotante junto al cursor con el atributo data-help
- *    del elemento bajo el cursor. El resto de la interfaz no cambia.
- *  - Clic en .info-icon: ancla el tooltip (queda visible hasta Escape o clic fuera).
- *  - Escape: cierra el tooltip anclado.
- * No interfiere con callbacks de Dash; no provoca re-render.
- */
 (function () {
   "use strict";
 

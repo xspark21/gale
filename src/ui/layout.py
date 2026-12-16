@@ -1,4 +1,3 @@
-"""Estructura general: barra de navegación superior compacta, tema claro/oscuro y selección de región."""
 from urllib.parse import parse_qs
 
 import dash
@@ -13,6 +12,7 @@ from dash import (
     ctx,
     dcc,
     html,
+    no_update,
 )
 
 from src.datos.series import (
@@ -25,6 +25,7 @@ from src.datos.series import (
     default_station_for,
     latest_rows,
 )
+from src.ui import modo
 from src.ui.tips import build_bank
 
 INDEX_STRING = """<!DOCTYPE html>
@@ -52,7 +53,7 @@ try {
 
 
 def _rutas_principales():
-    """Filtra rutas únicas evitando duplicar '/' (Inicio) cuando ya existe '/hoy'."""
+    """Inicio no va en la barra: se llega desde la marca."""
     paginas = sorted(dash.page_registry.values(), key=lambda p: p["order"])
     paths_existentes = {p["relative_path"] for p in paginas}
     filtradas = []
@@ -113,6 +114,8 @@ def create_layout() -> html.Div:
         dcc.Store(id="meta-stamp", storage_type="memory", data=""),
         dcc.Store(id="station", storage_type="session", data=DEFAULT_STATION),
         dcc.Store(id="map-focus", storage_type="memory", data={"station": DEFAULT_STATION, "seq": 1}),
+        dcc.Store(id="modo", storage_type="session", data=modo.DEFECTO),
+        html.Div(id="modo-flag", className="modo-flag"),
         navbar(),
         html.Main(dash.page_container, className="page"),
         html.Div(id="tip-bank", style={"display": "none"}),
@@ -184,11 +187,24 @@ def sync_station_on_region(region, current_focus):
 
 @callback(Output("meta-stamp", "data"), Input("data-key", "data"), Input("region-select", "value"))
 def update_meta_stamp(_, region):
-    """Medición y fuente de los datos: lo muestran los encabezados de Clima y Aire (antes iba suelto en la barra)."""
     df = current_data(region or DEFAULT_REGION)
     if df is None or df.empty or "timestamp" not in df.columns:
         return data_source_label()
     return f"Medición {latest_rows(df)['timestamp'].max():%d-%m-%Y %H:%M} · {data_source_label()}"
+
+
+def seleccionar(click, actual: str | None, foco: dict | None):
+    """Repetir la estación actual sube seq para recentrar el mapa."""
+    trig = ctx.triggered_id
+    if isinstance(trig, dict):
+        elegida = trig["name"] if ctx.triggered[0]["value"] else None
+    else:
+        elegida = (click or {}).get("points", [{}])[0].get("customdata")
+    if not elegida:
+        return no_update, no_update
+    if elegida == actual:
+        return elegida, {"station": elegida, "seq": (foco or {}).get("seq", 0) + 1}
+    return elegida, no_update
 
 
 @callback(

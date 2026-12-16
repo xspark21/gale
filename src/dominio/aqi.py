@@ -1,7 +1,5 @@
-"""Índice de Calidad del Aire (escala EPA) y valores guía OMS."""
 from __future__ import annotations
 
-# (límite superior, categoría, recomendación)
 AQI_LEVELS = [
     (50, "Buena", "Sin restricciones para actividades al aire libre."),
     (100, "Moderada", "Personas muy sensibles deberían reducir el esfuerzo prolongado al aire libre."),
@@ -11,7 +9,7 @@ AQI_LEVELS = [
     (500, "Peligrosa", "Permanecer en interiores con las ventanas cerradas."),
 ]
 
-# Cortes de PM2.5 (µg/m³) a ICA (EPA 2024)
+# EPA 2024
 _PM25_BREAKPOINTS = [
     (0.0, 9.0, 0, 50),
     (9.1, 35.4, 51, 100),
@@ -21,14 +19,10 @@ _PM25_BREAKPOINTS = [
     (225.5, 500.0, 301, 500),
 ]
 
-# Valores guía OMS 2021 de 24 h: clave -> (nombre, guía, unidad, decimales)
+# guías OMS 2021 de 24 h
 POLLUTANTS = {
-    "pm25": ("PM2.5", 15, "µg/m³", 1),
-    "pm10": ("PM10", 45, "µg/m³", 1),
-    "o3": ("O₃", 100, "µg/m³", 0),
-    "no2": ("NO₂", 25, "µg/m³", 1),
-    "so2": ("SO₂", 40, "µg/m³", 1),
-    "co": ("CO", 4, "mg/m³", 2),
+    "pm25": ("MP2,5", 15, "µg/m³", 1),
+    "pm10": ("MP10", 45, "µg/m³", 1),
 }
 
 
@@ -48,11 +42,6 @@ def aqi_category(aqi: float) -> dict:
 
 
 def pm25_breakpoint(pm25: float) -> tuple[float, tuple[float, float, int, int]]:
-    """PM2.5 redondeado (0.1) y el tramo EPA (c_lo, c_hi, i_lo, i_hi) con el que `pm25_to_aqi` calcula el ICA.
-
-    Usa la MISMA tabla que `pm25_to_aqi`; si se duplicaran los cortes, la tarjeta de detalle podría mostrar un
-    tramo distinto del que realmente produjo el valor.
-    """
     pm25 = max(0.0, round(float(pm25), 1))
     for bp in _PM25_BREAKPOINTS:
         if pm25 <= bp[1]:

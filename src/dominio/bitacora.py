@@ -1,4 +1,3 @@
-"""Persistencia local y lógica de cuentas y registros de actividad al aire libre."""
 from __future__ import annotations
 
 import hashlib
@@ -14,11 +13,12 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 
 from src.dominio.exposicion import PERFILES_ACTIVIDAD, estimar_exposicion
+from src.dominio.hora import hoy_local
 from src.paths import BITACORA_JSON, COMUNAS_CSV, COMUNAS_GEOJSON
 
 ACTIVIDADES = tuple(PERFILES_ACTIVIDAD.keys())
 
-BITACORA_PATH = str(BITACORA_JSON)  # src/paths.py (admite BITACORA_PATH en el entorno)
+BITACORA_PATH = str(BITACORA_JSON)
 
 
 def _leer_db() -> dict:
@@ -118,10 +118,10 @@ def agregar_registro(
     duracion_min: float | None = None,
     distancia_km: float | None = None,
     altitud_m: float | None = None,
-    pm25_ref: float = 55.0,
-    pm10_ref: float = 135.0,
-    condicion_ref: str = "Regular",
-    fuente_aire: str = "",
+    pm25_ref: float,
+    pm10_ref: float,
+    condicion_ref: str,
+    fuente_aire: str,
     lat: float | None = None,
     lon: float | None = None,
 ) -> tuple[bool, str]:
@@ -166,7 +166,7 @@ def agregar_registro(
         "creado": datetime.now(timezone.utc).isoformat(),
     }
 
-    try:  # punto exacto elegido en el buscador de lugares (si lo hay)
+    try:
         if lat is not None and lon is not None and -90 <= float(lat) <= 90 and -180 <= float(lon) <= 180:
             registro["lat"], registro["lon"] = round(float(lat), 5), round(float(lon), 5)
     except (TypeError, ValueError):
@@ -190,28 +190,18 @@ def eliminar_registro(usuario: str, registro_id: str) -> bool:
     return True
 
 
-# ───────────────────────── Calendario y mapa ─────────────────────────
-
-def hoy_chile() -> date:
-    try:
-        from zoneinfo import ZoneInfo
-        return datetime.now(ZoneInfo("America/Santiago")).date()
-    except Exception:  # noqa: BLE001  (sin tzdata)
-        return date.today()
-
-
 def _norm(s: str | None) -> str:
     s = unicodedata.normalize("NFD", (s or "").lower())
     return "".join(c for c in s if c.isalnum())
 
 
 def _bbox_centro(coords) -> tuple[float, float] | None:
-    """Centro del rectángulo envolvente de un (Multi)Polygon de GeoJSON, como (lat, lon)."""
     xs, ys = [], []
 
     def rec(c):
         if c and isinstance(c[0], (int, float)):
-            xs.append(c[0]); ys.append(c[1])
+            xs.append(c[0])
+            ys.append(c[1])
         else:
             for x in c:
                 rec(x)
@@ -235,11 +225,6 @@ def _clave_nombre(propiedades: dict) -> str | None:
 
 @lru_cache(maxsize=1)
 def _coords_conocidas() -> dict[str, tuple[float, float]]:
-    """{nombre normalizado: (lat, lon)}.
-
-    Base: centro de cada comuna en comunas_chile.geojson. Encima, las filas del CSV
-    (si el nombre coincide, el CSV manda por ser un punto explícito).
-    """
     import csv
 
     out: dict[str, tuple[float, float]] = {}
@@ -277,7 +262,7 @@ def _resolver_coords(r: dict) -> tuple[float, float] | None:
     conocidas = _coords_conocidas()
     if texto in conocidas:
         return conocidas[texto]
-    # "Cerro Pochoco, Lo Barnechea" -> contiene "lobarnechea". Gana el nombre más largo.
+    # «Cerro Pochoco, Lo Barnechea» calza con «lobarnechea»; gana el nombre más largo
     for clave in sorted(conocidas, key=len, reverse=True):
         if len(clave) >= 4 and clave in texto:
             return conocidas[clave]
@@ -285,7 +270,6 @@ def _resolver_coords(r: dict) -> tuple[float, float] | None:
 
 
 def datos_calendario(usuario: str, anio: int, mes: int) -> dict[int, dict]:
-    """{día: {"n": salidas, "pm25": µg, "km": km}} solo para días con registros."""
     prefijo = f"{anio:04d}-{mes:02d}-"
     dias: dict[int, dict] = defaultdict(lambda: {"n": 0, "pm25": 0.0, "km": 0.0})
     for r in listar_registros(usuario):
@@ -300,7 +284,7 @@ def datos_calendario(usuario: str, anio: int, mes: int) -> dict[int, dict]:
 
 def racha_actual(usuario: str) -> int:
     fechas = {r["fecha"] for r in listar_registros(usuario) if r.get("fecha")}
-    dia = hoy_chile()
+    dia = hoy_local()
     if dia.isoformat() not in fechas:  # la racha sigue viva hasta que termina el día
         dia -= timedelta(days=1)
     n = 0
@@ -311,10 +295,9 @@ def racha_actual(usuario: str) -> int:
 
 
 def lugares_registrados(usuario: str) -> tuple[list[dict], list[str]]:
-    """(puntos, sin_ubicar). Un punto por lugar, con visitas y última fecha."""
     agrupado: dict[str, dict] = {}
     sin_ubicar: list[str] = []
-    for r in listar_registros(usuario):  # de más reciente a más antiguo
+    for r in listar_registros(usuario):
         lugar = r.get("comuna_lugar", "")
         coords = _resolver_coords(r)
         if not coords:
