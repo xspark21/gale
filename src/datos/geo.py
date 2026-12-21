@@ -1,17 +1,102 @@
-"""Utilidades geográficas sin dependencias del resto de la app."""
 from __future__ import annotations
 
+import hashlib
+import json
+import unicodedata
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
 import pandas as pd
+
+from src.paths import COMUNAS_CSV, COMUNAS_GEOJSON
+
+
+def normalizar(texto) -> str:
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFD", str(texto or "")) if unicodedata.category(c) != "Mn")
+    return " ".join(sin_tildes.lower().split())
+
+
+def compacto(texto) -> str:
+    return "".join(c for c in normalizar(texto) if c.isalnum())
+
+
+def haversine_km(lat1, lon1, lat2, lon2):
+    lat1, lon1, lat2, lon2 = map(np.radians, (lat1, lon1, lat2, lon2))
+    a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * np.arcsin(np.sqrt(a))
+
+
+@dataclass(frozen=True)
+class Comuna:
+    nombre: str
+    region: str
+    lat: float
+    lon: float
+
+
+@lru_cache(maxsize=1)
+def comunas() -> tuple[Comuna, ...]:
+    if not COMUNAS_CSV.exists():
+        return ()
+    df = pd.read_csv(COMUNAS_CSV)
+    return tuple(Comuna(r.comuna, r.region, float(r.lat), float(r.lon)) for r in df.itertuples())
+
+
+@lru_cache(maxsize=1)
+def _poligonos() -> dict[str, dict]:
+    if not COMUNAS_GEOJSON.exists():
+        return {}
+    features = json.loads(COMUNAS_GEOJSON.read_text(encoding="utf-8"))["features"]
+    return {normalizar(f["properties"]["Comuna"]): f["geometry"] for f in features}
+
+
+@lru_cache(maxsize=1)
+def version_poligonos() -> str:
+    return hashlib.sha256(COMUNAS_GEOJSON.read_bytes()).hexdigest()[:10] if COMUNAS_GEOJSON.exists() else "0"
+
+
+@lru_cache(maxsize=32)
+def geojson_de(claves: frozenset[str]) -> str:
+    """FeatureCollection con `id` = nombre normalizado de la comuna."""
+    poligonos = _poligonos()
+    return json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": k, "properties": {}, "geometry": poligonos[k]}
+        for k in sorted(claves) if k in poligonos
+    ]}, separators=(",", ":"))
+
+
+@lru_cache(maxsize=1)
+def _indice() -> tuple:
+    out = []
+    for k, g in _poligonos().items():
+        partes = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+        anillos = [[np.asarray(r, float) for r in parte] for parte in partes]
+        todos = np.concatenate([a[0] for a in anillos])
+        out.append((k, *todos.min(axis=0), *todos.max(axis=0), anillos))
+    return tuple(out)
+
+
+def _dentro(x: float, y: float, anillo: np.ndarray) -> bool:
+    xi, yi = anillo[:, 0], anillo[:, 1]
+    xj, yj = np.roll(xi, 1), np.roll(yi, 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cruza = ((yi > y) != (yj > y)) & (x < (xj - xi) * (y - yi) / (yj - yi) + xi)
+    return bool(np.count_nonzero(cruza) % 2)
+
+
+def comuna_en(lat: float, lon: float) -> str | None:
+    """Clave normalizada de la comuna cuyo polígono contiene el punto."""
+    for k, x0, y0, x1, y1, partes in _indice():
+        if x0 <= lon <= x1 and y0 <= lat <= y1:
+            for anillos in partes:
+                if _dentro(lon, lat, anillos[0]) and not any(_dentro(lon, lat, h) for h in anillos[1:]):
+                    return k
+    return None
 
 
 def main_body(df: pd.DataFrame) -> pd.Series:
-    """Máscara de las comunas del "cuerpo principal" de una región.
-
-    Regiones como Valparaíso incluyen Isla de Pascua y Juan Fernández (a más de 1.000 km): si entran en el cálculo,
-    el encuadre abarca medio Pacífico, el centro cae en el mar y se gastan consultas en puntos que nunca se ven.
-    Se excluyen los puntos a más de 3 rangos intercuartílicos de la mediana (mínimo 1.5°).
-    Solo se aplica a vistas regionales (menos de 100 comunas).
-    """
+    """Descarta islas lejanas (Rapa Nui, Juan Fernández) que llevarían el encuadre al Pacífico."""
     ok = pd.Series(True, index=df.index)
     if len(df) >= 100:
         return ok
@@ -21,3 +106,14 @@ def main_body(df: pd.DataFrame) -> pd.Series:
         fence = max(3 * (q3 - q1), 1.5)
         ok &= (v - v.median()).abs() <= fence
     return ok if ok.sum() >= 2 else pd.Series(True, index=df.index)
+
+
+def encuadre(lat, lon, zoom_min: float = 4.0, zoom_max: float = 11.0) -> tuple[dict, float]:
+    puntos = pd.DataFrame({"lat": lat, "lon": lon}).astype(float).dropna()
+    puntos = puntos[main_body(puntos)]
+    y0, y1 = puntos["lat"].min(), puntos["lat"].max()
+    x0, x1 = puntos["lon"].min(), puntos["lon"].max()
+    centro_lat = (y0 + y1) / 2
+    ancho, alto = max(x1 - x0, 0.12), max(y1 - y0, 0.12)
+    zoom = min(np.log2(360 / ancho), np.log2(260 * np.cos(np.radians(centro_lat)) / alto)) - 0.5
+    return {"lat": float(centro_lat), "lon": float((x0 + x1) / 2)}, float(np.clip(zoom, zoom_min, zoom_max))

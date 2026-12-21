@@ -1,0 +1,133 @@
+/* Pantallas con mapa: columna en escritorio, panel flotante en tableta, hoja arrastrable en el celular */
+
+.lateral { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.lateral > .lado-cab { position: relative; padding: var(--s3) var(--s4) var(--s2); }
+.lateral > .lado { flex: 1; }
+.agarre { display: none; }
+.app-mapa.sin-lado { grid-template-columns: 0 minmax(0, 1fr); }
+.app-mapa.sin-lado > .lateral { visibility: hidden; overflow: hidden; }
+
+/* tableta: el mapa ocupa todo y el panel flota encima */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .app-mapa { --ancho-lado: min(400px, calc(100% - 140px)); display: block; position: relative; }
+  .mapa-area { position: absolute; inset: 0; }
+  .lateral {
+    position: absolute;
+    top: 12px;
+    bottom: 12px;
+    left: 12px;
+    z-index: 20;
+    width: var(--ancho-lado);
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    box-shadow: var(--shadow-pop);
+    transition: transform .25s ease, visibility .25s;
+  }
+  .app-mapa.sin-lado > .lateral { overflow: hidden; transform: translateX(calc(-100% - 16px)); }
+  .app-mapa:not(.sin-lado) .visor-sup,
+  .app-mapa:not(.sin-lado) .visor-ley { left: calc(var(--ancho-lado) + 24px); }
+  /* con el panel abierto no cabe a la derecha: va abajo, junto al panel */
+  .app-mapa:not(.sin-lado) .visor-ficha { top: auto; right: 12px; bottom: 12px; left: calc(var(--ancho-lado) + 24px); width: auto; max-height: 55%; }
+  .app-mapa:not(.sin-lado) .mapa-area:has(.visor-ficha:not([hidden])) .visor-ley { display: none; }
+  .app-mapa .hoja { z-index: 30; }
+}
+
+/* celular: el mapa manda; el buscador flota arriba y el panel es una hoja que se arrastra */
+@media (max-width: 640px) {
+  .app-mapa {
+    display: block;
+    position: relative;
+    height: calc(100dvh - var(--nav-h) - var(--barra));
+    min-height: 0;
+    overflow: hidden;
+  }
+  .mapa-area { position: absolute; inset: 0; }
+  .lateral { display: contents; }
+  .lateral > .lado-cab {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    z-index: 20;
+    padding: 0;
+    background: none;
+  }
+  .lateral > .lado-cab > :not(details),
+  .lateral > .lado-cab > details > summary { box-shadow: var(--sombra-flotante); }
+  .lateral > .lado-cab .menu-usuario > summary { background: var(--surface); }
+  .lado {
+    position: absolute;
+    top: var(--lleno, 8px);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 15;
+    padding: 0 var(--s4) var(--s5);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 18px 18px 0 0;
+    background: var(--bg);
+    box-shadow: 0 -4px 24px rgba(0, 0, 0, .14);
+    transform: translateY(var(--hoja-y, 60%));
+    transition: transform .28s cubic-bezier(.2, .8, .2, 1);
+  }
+  .app-mapa.arrastrando .lado { transition: none; }
+  .app-mapa:not([data-hoja="lleno"]) .lado { overflow: hidden; touch-action: none; }
+  .agarre {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: block;
+    flex: none;
+    width: calc(100% + 2 * var(--s4));
+    height: 24px;
+    margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s2));
+    padding: 0;
+    border: 0;
+    background: var(--bg);
+    cursor: grab;
+    touch-action: none;
+  }
+  .agarre::before {
+    content: "";
+    position: absolute;
+    top: 9px;
+    left: 50%;
+    width: 38px;
+    height: 5px;
+    margin-left: -19px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--muted) 45%, transparent);
+  }
+
+  .visor-sup { top: calc(var(--lleno, 8px) + 4px); left: 8px; right: 56px; flex-wrap: nowrap; }
+  .visor-sup .menu-region > summary { padding: 0 9px; }
+  .visor-sup .menu-region > summary > span:not(.ico-mapa) { display: none; }
+  .visor-sup .menu-region .menu-lista { max-height: 50vh; }
+  .visor .seg-group { display: flex; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .visor .seg { flex: none; padding: 7px; font-size: .78rem; }
+  .visor-ctrl { top: calc(var(--lleno, 8px) + 4px); right: 8px; }
+  .visor-ctrl [data-accion="atajos"],
+  .lado-alternar { display: none; }
+  .visor-ley { bottom: calc(var(--asomo, 170px) + 10px); left: 8px; max-width: 190px; padding: 8px 10px; font-size: .75rem; }
+  .visor-ley .ley-titulo { margin-bottom: 4px; }
+  .visor-ficha {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    width: auto;
+    max-height: 72%;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -4px 24px rgba(0, 0, 0, .18);
+  }
+  /* en el celular la ficha tapa el mapa: quedan las cifras y las acciones */
+  .visor-ficha .salida-fuente,
+  .visor-ficha > .bl-note { display: none; }
+  .hoja { position: fixed; inset: 0; z-index: 950; border-radius: 0; }
+  .toast,
+  .deshacer { bottom: calc(var(--barra) + 16px); }
+  .mapa-vacio { top: calc(var(--lleno, 8px) + 90px); }
+}

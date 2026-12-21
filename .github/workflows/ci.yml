@@ -1,0 +1,21 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  todo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --group dev --extra geo
+      - run: make todo
+      - name: Los scripts y la app importan sin datos
+        run: |
+          uv run python -c "import scripts.datos, scripts.salud, scripts.respaldo"
+          TC_SECRET_KEY=ci uv run python -c "import main; print(main.server.name)"

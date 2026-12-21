@@ -5,9 +5,11 @@ figs/
 *.csv
 !data/geo/comunas_chile.csv
 
-# shapefile original de comunas (pesado; solo lo leen scripts/comunas.py y scripts/exportar_geojson.py)
+# shapefile original de comunas (pesado; solo lo lee scripts/geo.py)
 data/geo/comunas/
 
-# estado que la app escribe al funcionar (pronóstico vigente, bitácoras con usuarios y hashes de contraseña)
+# estado que la app escribe al funcionar (bitácoras con usuarios y hashes de contraseña, clave de sesión)
 data/estado/*
 !data/estado/.gitkeep
+data/respaldos/
+data/real/

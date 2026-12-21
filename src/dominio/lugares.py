@@ -1,10 +1,3 @@
-"""Búsqueda de lugares para la bitácora: comunas (GeoJSON), catálogo propio y OpenStreetMap.
-
-Orden: primero lo local (rápido y sin internet); OpenStreetMap solo como respaldo cuando lo
-local da pocos resultados. Si no hay conexión, la búsqueda sigue funcionando con lo local.
-La región activa (la del selector de la barra superior) solo prioriza: sus lugares salen primero,
-pero se puede registrar una salida en cualquier parte de Chile.
-"""
 from __future__ import annotations
 
 import json
@@ -15,22 +8,21 @@ import urllib.parse
 import urllib.request
 from functools import lru_cache
 
-from src.dominio.bitacora import _bbox_centro, _norm, _resolver_coords
-from src.paths import CATALOGO, COMUNAS_GEOJSON
+from src.datos.geo import compacto, comunas, haversine_km
+from src.paths import CATALOGO
 
 LUGARES_JSON = CATALOGO / "lugares.json"
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search")
-# La política de Nominatim exige identificar la app. Pon aquí un contacto real (o usa la variable de entorno).
-USER_AGENT = os.environ.get("NOMINATIM_UA", "AireRM-Bitacora/1.0 (contacto: tu-correo@ejemplo.cl)")
+# La política de Nominatim exige identificar la app con un contacto real: defínelo en NOMINATIM_UA al desplegar.
+USER_AGENT = os.environ.get("NOMINATIM_UA", "Gale-Bitacora/1.0")
 TIMEOUT_S = 3.0
-DEBOUNCE_S = 0.45      # espera a que el usuario deje de teclear antes de consultar
-INTERVALO_S = 1.1      # Nominatim permite como máximo 1 consulta por segundo
-MIN_OSM = 3            # caracteres mínimos para consultar OSM
+DEBOUNCE_S = 0.45
+INTERVALO_S = 1.1  # Nominatim permite 1 consulta por segundo
+MIN_OSM = 3
 LIMITE = 8
 
-# ───────────── regiones ─────────────
 
-REGIONES_ORDEN = [  # de norte a sur: (clave, nombre)
+REGIONES_ORDEN = [
     ("arica", "Arica y Parinacota"), ("tarapaca", "Tarapacá"), ("antofagasta", "Antofagasta"),
     ("atacama", "Atacama"), ("coquimbo", "Coquimbo"), ("valparaiso", "Valparaíso"),
     ("metropolitana", "Metropolitana de Santiago"), ("ohiggins", "O'Higgins"), ("maule", "Maule"),
@@ -38,32 +30,14 @@ REGIONES_ORDEN = [  # de norte a sur: (clave, nombre)
     ("loslagos", "Los Lagos"), ("aysen", "Aysén"), ("magallanes", "Magallanes y la Antártica Chilena"),
 ]
 NOMBRE_REGION = dict(REGIONES_ORDEN)
-_CODIGOS = {"15": "arica", "1": "tarapaca", "2": "antofagasta", "3": "atacama", "4": "coquimbo",
-            "5": "valparaiso", "13": "metropolitana", "6": "ohiggins", "7": "maule", "16": "nuble",
-            "8": "biobio", "9": "araucania", "14": "losrios", "10": "loslagos", "11": "aysen",
-            "12": "magallanes"}
-_CLAVES_REGION = ("region", "nom_reg", "nombre_region", "nom_region", "reg", "cod_reg", "codregion",
-                  "cod_region", "region_cod")
-_CLAVES_NOMBRE = ("comuna", "nom_com", "nombre_comuna", "nom_comuna", "nombre", "name")
 
 
 def region_de(valor) -> str | None:
-    """Clave de región a partir de un nombre ('Región de Valparaíso') o un código CUT (5)."""
     if valor is None:
         return None
-    crudo = str(valor).strip()
-    if crudo.isdigit():
-        return _CODIGOS.get(crudo.lstrip("0"))
-    t = _norm(crudo)
+    t = compacto(valor)
     return next((k for k, _ in REGIONES_ORDEN if k in t), None)
 
-
-def _prop(props: dict, claves) -> object:
-    bajas = {k.lower(): v for k, v in props.items()}
-    return next((bajas[c] for c in claves if bajas.get(c) not in (None, "")), None)
-
-
-# ───────────── local ─────────────
 
 @lru_cache(maxsize=1)
 def _locales() -> tuple[dict, ...]:
@@ -78,23 +52,9 @@ def _locales() -> tuple[dict, ...]:
                 })
     except (OSError, ValueError, KeyError):
         pass
-    try:
-        with open(COMUNAS_GEOJSON, encoding="utf-8") as f:
-            for ft in json.load(f).get("features", []):
-                props = ft.get("properties") or {}
-                nombre = _prop(props, _CLAVES_NOMBRE)
-                centro = _bbox_centro((ft.get("geometry") or {}).get("coordinates"))
-                if isinstance(nombre, str) and centro:
-                    out.append({"nombre": nombre, "tipo": "Comuna", "lat": centro[0], "lon": centro[1],
-                                "fuente": "comuna", "region": region_de(_prop(props, _CLAVES_REGION))})
-    except (OSError, ValueError):
-        pass
+    out += [{"nombre": c.nombre, "tipo": "Comuna", "lat": c.lat, "lon": c.lon, "fuente": "comuna",
+             "region": region_de(c.region)} for c in comunas()]
     return tuple(out)
-
-
-def comunas_con_region() -> bool:
-    """False si el GeoJSON no trae una propiedad de región reconocible (no se puede filtrar comunas)."""
-    return any(l["fuente"] == "comuna" and l["region"] for l in _locales())
 
 
 def _de_region(l: dict, region: str | None) -> bool:
@@ -105,27 +65,24 @@ def populares(n: int = 12, region: str | None = None) -> list[dict]:
     cat = [l for l in _locales() if l["fuente"] == "catalogo" and _de_region(l, region)]
     if cat or not region:
         return cat[:n]
-    comunas = sorted((l for l in _locales() if l["fuente"] == "comuna" and l["region"] == region),
-                     key=lambda l: l["nombre"])
-    return comunas[:n]
+    de_la_region = sorted((l for l in _locales() if l["fuente"] == "comuna" and l["region"] == region),
+                          key=lambda l: l["nombre"])
+    return de_la_region[:n]
 
 
 def buscar_locales(consulta: str, limite: int = LIMITE, region: str | None = None) -> list[dict]:
-    """Coincidencias locales; si hay `region`, los lugares de esa región van primero."""
-    palabras = [_norm(p) for p in consulta.split() if _norm(p)]
+    palabras = [compacto(p) for p in consulta.split() if compacto(p)]
     if not palabras:
         return []
     hallados = []
     for l in _locales():
-        texto = _norm(f"{l['nombre']} {l['tipo']}")
+        texto = compacto(f"{l['nombre']} {l['tipo']}")
         if all(p in texto for p in palabras):
-            empieza = _norm(l["nombre"]).startswith(palabras[0])
+            empieza = compacto(l["nombre"]).startswith(palabras[0])
             hallados.append((bool(region) and l.get("region") != region, not empieza, len(l["nombre"]), l))
     hallados.sort(key=lambda t: t[:3])
     return [l for *_, l in hallados[:limite]]
 
-
-# ───────────── OpenStreetMap (Nominatim) ─────────────
 
 _lock = threading.Lock()
 _lock_token = threading.Lock()
@@ -133,13 +90,23 @@ _token = 0
 _ultimo = 0.0
 _cache: dict[str, list[dict]] = {}
 
-_TIPOS_OSM = {"peak": "Cerro", "hill": "Cerro", "volcano": "Volcán", "park": "Parque",
-              "nature_reserve": "Reserva", "national_park": "Parque", "administrative": "Zona administrativa",
-              "city": "Ciudad", "suburb": "Barrio"}
+_TIPOS_OSM = {
+    "peak": "Cerro", "hill": "Cerro", "ridge": "Cordón", "saddle": "Portezuelo", "volcano": "Volcán",
+    "valley": "Valle", "glacier": "Glaciar", "waterfall": "Cascada", "viewpoint": "Mirador",
+    "water": "Laguna", "lake": "Laguna", "river": "Río", "stream": "Estero", "beach": "Playa",
+    "park": "Parque", "garden": "Jardín", "nature_reserve": "Reserva", "national_park": "Parque nacional",
+    "protected_area": "Área protegida", "square": "Plaza", "stadium": "Estadio", "pitch": "Cancha",
+    "sports_centre": "Centro deportivo", "track": "Sendero", "path": "Sendero", "footway": "Sendero",
+    "cycleway": "Ciclovía", "pedestrian": "Paseo", "residential": "Calle", "living_street": "Calle",
+    "primary": "Avenida", "secondary": "Avenida", "tertiary": "Calle", "unclassified": "Camino",
+    "camp_site": "Camping", "alpine_hut": "Refugio", "shelter": "Refugio", "administrative": "Zona administrativa",
+    "city": "Ciudad", "town": "Ciudad", "village": "Pueblo", "hamlet": "Caserío", "suburb": "Barrio",
+    "neighbourhood": "Barrio", "quarter": "Barrio",
+}
 
 
 def _parsear_osm(datos) -> list[dict]:
-    out = []
+    out, vistos = [], set()
     for it in datos if isinstance(datos, list) else []:
         try:
             lat, lon = float(it["lat"]), float(it["lon"])
@@ -147,26 +114,27 @@ def _parsear_osm(datos) -> list[dict]:
             continue
         todas = [p.strip() for p in (it.get("display_name") or "").split(",") if p.strip()]
         region = next((region_de(p) for p in todas if p.startswith(("Región", "Region"))), None)
-        partes = [p for p in todas if not p.startswith(("Provincia de", "Región", "Region")) and p != "Chile"]
+        partes = [p for p in todas if not p.startswith(("Provincia de", "Región", "Region")) and p != "Chile"
+                  and not p.replace(" ", "").isdigit()]
         nombre = ", ".join(partes[:3]) or it.get("name") or ""
-        if not nombre:
+        tipo = _TIPOS_OSM.get(it.get("type"), "Lugar")
+        if not nombre or (nombre, tipo) in vistos:
             continue
-        tipo = _TIPOS_OSM.get(it.get("type"), (it.get("type") or "Lugar").replace("_", " ").capitalize())
+        vistos.add((nombre, tipo))
         out.append({"nombre": nombre, "tipo": tipo, "lat": lat, "lon": lon, "fuente": "osm", "region": region})
     return out
 
 
 def _consultar_osm(consulta: str) -> list[dict] | None:
-    """Lista de lugares de todo Chile; None si no hay conexión o el servicio falló."""
     global _token, _ultimo
-    clave = _norm(consulta)
+    clave = compacto(consulta)
     if clave in _cache:
         return _cache[clave]
     with _lock_token:
         _token += 1
         mio = _token
     time.sleep(DEBOUNCE_S)
-    if mio != _token:          # el usuario siguió escribiendo: esta consulta ya no sirve
+    if mio != _token:  # el usuario siguió escribiendo
         return []
     with _lock:
         espera = INTERVALO_S - (time.monotonic() - _ultimo)
@@ -183,7 +151,7 @@ def _consultar_osm(consulta: str) -> list[dict] | None:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
                 datos = json.loads(resp.read().decode("utf-8"))
-        except (OSError, ValueError):   # URLError y timeouts son OSError
+        except (OSError, ValueError):  # URLError y los timeouts son OSError
             return None
     res = _parsear_osm(datos)
     if len(_cache) > 500:
@@ -192,12 +160,10 @@ def _consultar_osm(consulta: str) -> list[dict] | None:
     return res
 
 
-# ───────────── API pública ─────────────
-
 def buscar(consulta: str, region: str | None = None, limite: int = LIMITE) -> tuple[list[dict], str]:
-    """(lugares, estado_osm). estado_osm: 'ok' | 'sin_conexion' | 'omitido'."""
+    """estado_osm: ok, sin_conexion u omitido."""
     q = (consulta or "").strip()
-    if len(_norm(q)) < 2:
+    if len(compacto(q)) < 2:
         return populares(region=region), "omitido"
     res = buscar_locales(q, limite, region)
     estado = "omitido"
@@ -207,34 +173,57 @@ def buscar(consulta: str, region: str | None = None, limite: int = LIMITE) -> tu
             estado = "sin_conexion"
         else:
             estado = "ok"
-            vistos = {_norm(l["nombre"]) for l in res}
-            res += [l for l in osm if _norm(l["nombre"]) not in vistos]
-    if region:  # orden estable: primero la región activa
+            vistos = {compacto(l["nombre"]) for l in res}
+            res += [l for l in osm if compacto(l["nombre"]) not in vistos]
+    if region:
         res.sort(key=lambda l: l.get("region") != region)
     return res[:limite], estado
+
+
+@lru_cache(maxsize=1)
+def _centros_comunas() -> dict[str, tuple[float, float]]:
+    return {compacto(c.nombre): (c.lat, c.lon) for c in comunas()}
+
+
+def _del_catalogo(clave: str) -> dict | None:
+    """«Cerro San Cristóbal» o «Subida al Cerro Manquehue» calzan con su lugar del catálogo."""
+    for l in sorted((l for l in _locales() if l["fuente"] == "catalogo"), key=lambda l: -len(l["nombre"])):
+        nombre = compacto(l["nombre"].split(",")[0])
+        if (len(clave) >= 10 and compacto(l["nombre"]).startswith(clave)) or nombre in clave:
+            return l
+    return None
+
+
+def coordenadas(texto: str | None) -> tuple[float, float] | None:
+    clave = compacto(texto)
+    if not clave:
+        return None
+    # antes que las comunas: «Parque O'Higgins» contiene el nombre de una comuna de Aysén
+    lugar = _del_catalogo(clave)
+    if lugar:
+        return lugar["lat"], lugar["lon"]
+    centros = _centros_comunas()
+    if clave in centros:
+        return centros[clave]
+    # «Cerro Pochoco, Lo Barnechea» calza con «lobarnechea»; gana el nombre más largo
+    nombre = next((n for n in sorted(centros, key=len, reverse=True) if len(n) >= 4 and n in clave), None)
+    return centros[nombre] if nombre else None
+
+
+def del_catalogo_cerca(lat: float, lon: float, max_km: float = 1.5) -> dict | None:
+    cat = [l for l in _locales() if l["fuente"] == "catalogo"]
+    if not cat:
+        return None
+    d = [float(haversine_km(lat, lon, l["lat"], l["lon"])) for l in cat]
+    i = min(range(len(cat)), key=d.__getitem__)
+    return cat[i] if d[i] <= max_km else None
 
 
 def detalle_region(lugar: dict) -> str:
     return NOMBRE_REGION.get(lugar.get("region") or "", "")
 
 
-# Rectángulo aproximado de la Región Metropolitana (solo para avisar que la referencia de aire es de la RM).
-_RM = (-34.35, -32.85, -71.75, -69.75)
-
-
-def fuera_de_rm(sel: dict) -> bool:
-    """True si el lugar elegido está claramente fuera de la RM (False si no se puede ubicar)."""
-    lat, lon = sel.get("lat"), sel.get("lon")
-    if lat is None or lon is None:
-        c = _resolver_coords({"comuna_lugar": sel.get("nombre", "")})
-        if not c:
-            return False
-        lat, lon = c
-    return not (_RM[0] <= lat <= _RM[1] and _RM[2] <= lon <= _RM[3])
-
-
 def codificar(lugar: dict) -> str:
-    """Valor para el Dropdown: texto JSON con nombre y coordenadas."""
     d = {"n": lugar["nombre"]}
     if lugar.get("lat") is not None and lugar.get("lon") is not None:
         d["lat"], d["lon"] = round(float(lugar["lat"]), 5), round(float(lugar["lon"]), 5)
@@ -242,7 +231,7 @@ def codificar(lugar: dict) -> str:
 
 
 def decodificar(valor) -> dict:
-    """{'nombre', 'lat', 'lon'}; acepta también texto plano (registros o valores antiguos)."""
+    """Acepta también texto plano de registros antiguos."""
     if isinstance(valor, str) and valor.startswith("{"):
         try:
             d = json.loads(valor)

@@ -1,0 +1,12 @@
+[Unit]
+Description=tablero-clima: descarga SINCA y Open-Meteo
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=tablero
+WorkingDirectory=/opt/tablero-clima
+EnvironmentFile=-/etc/tablero-clima.env
+ExecStart=/usr/local/bin/uv run --no-dev python -m scripts.datos
+TimeoutStartSec=10min

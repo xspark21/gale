@@ -1,0 +1,11 @@
+[Unit]
+Description=tablero-clima: revisa que los datos estén al día
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=tablero
+WorkingDirectory=/opt/tablero-clima
+EnvironmentFile=-/etc/tablero-clima.env
+ExecStart=/usr/local/bin/uv run --no-dev python -m scripts.salud
