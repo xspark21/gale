@@ -141,5 +141,12 @@ para ver cómo cambia.
 - División comunal: [Biblioteca del Congreso Nacional](https://www.bcn.cl/siit/mapas_vectoriales).
 - Guía de MP2,5 en 24 h: Organización Mundial de la Salud, *Global air quality guidelines* (2021).
 - Equivalencia en cigarrillos: R. A. Muller y E. A. Muller, [*Air Pollution and Cigarette Equivalence*](https://berkeleyearth.org/air-pollution-and-cigarette-equivalence/),
-  Berkeley Earth (2015), que parte de R. A. Rohde y R. A. Muller, [*Air Pollution in China: Mapping of Concentrations
+  Berkeley Earth (2015), con base en R. A. Rohde y R. A. Muller, [*Air Pollution in China: Mapping of Concentrations
   and Sources*](https://doi.org/10.1371/journal.pone.0135749), PLOS ONE (2015).
+
+## Licencia
+
+El repositorio tiene licencia [MIT](LICENSE), salvo `data/catalogo/rutas.geojson`, que se generó a partir de
+OpenStreetMap y está bajo la [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), y la tipografía Inter de
+`assets/fonts/`, que está bajo la [SIL OFL 1.1](assets/fonts/OFL.txt). Los polígonos de `data/geo/` se elaboraron con la
+división comunal de la BCN, que autoriza su uso citando la fuente.
