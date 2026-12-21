@@ -60,7 +60,3 @@ def test_ventana_24h_por_estacion():
     assert list(res["n_horas"]) == [24, 24]
 
 
-def test_periodo_gec_mayo_a_agosto():
-    from datetime import date
-    assert gec.en_periodo_gec(date(2026, 6, 15))
-    assert not gec.en_periodo_gec(date(2026, 12, 16))

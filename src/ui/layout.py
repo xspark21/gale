@@ -1,32 +1,16 @@
-from urllib.parse import parse_qs
+import logging
 
 import dash
-from dash import (
-    ALL,
-    MATCH,
-    Input,
-    Output,
-    State,
-    callback,
-    clientside_callback,
-    ctx,
-    dcc,
-    html,
-    no_update,
-)
+from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, dcc, html
 
-from src.datos.series import (
-    DEFAULT_REGION,
-    DEFAULT_STATION,
-    REGIONES,
-    current_data,
-    data_key,
-    data_source_label,
-    default_station_for,
-    latest_rows,
-)
-from src.ui import modo
-from src.ui.tips import build_bank
+from src.datos import simulacion
+from src.datos.series import data_key, hay_datos, region_por_defecto
+from src.dominio import comuna
+from src.ui.iconos import boton, icono
+
+log = logging.getLogger(__name__)
+
+MARCA = "Gale"
 
 INDEX_STRING = """<!DOCTYPE html>
 <html lang="es">
@@ -35,15 +19,7 @@ INDEX_STRING = """<!DOCTYPE html>
 <title>{%title%}</title>
 {%favicon%}
 {%css%}
-<script>try{document.documentElement.setAttribute('data-theme', localStorage.getItem('tc-theme') || 'light');}catch(e){}</script>
-<script>
-try {
-  if (localStorage.getItem('tc-detail') === '1') {
-    document.documentElement.setAttribute('data-persist', 'on');
-    document.documentElement.setAttribute('data-detail', 'on');
-  }
-} catch(e) {}
-</script>
+<script>try{var t=localStorage.getItem('tc-theme')||'light';document.documentElement.setAttribute('data-theme', t==='light'?'light':'dark');}catch(e){}</script>
 </head>
 <body>
 {%app_entry%}
@@ -52,74 +28,110 @@ try {
 </html>"""
 
 
-def _rutas_principales():
-    """Inicio no va en la barra: se llega desde la marca."""
-    paginas = sorted(dash.page_registry.values(), key=lambda p: p["order"])
-    paths_existentes = {p["relative_path"] for p in paginas}
-    filtradas = []
-    for p in paginas:
-        rp = p["relative_path"]
-        if rp == "/" and "/hoy" in paths_existentes:
-            continue
-        filtradas.append(p)
-    return filtradas
-
-
 def navbar() -> html.Header:
+    paginas = sorted(dash.page_registry.values(), key=lambda p: p["order"])
     links = [
-        dcc.Link(
-            page["name"],
-            href=page["relative_path"],
-            id={"type": "nav-link", "path": page["relative_path"]},
-            className="nav-link",
-        )
-        for page in _rutas_principales()
+        dcc.Link(p["name"], href=p["relative_path"], id={"type": "nav-link", "path": p["relative_path"]},
+                 className="nav-link")
+        for p in paginas
     ]
     return html.Header(className="navbar", children=[
         html.Div(className="nav-left", children=[
-            dcc.Link("Red de monitoreo", href="/", className="brand"),
+            dcc.Link(MARCA, href="/", className="brand"),
             html.Nav(links, className="nav-links", **{"aria-label": "Navegación principal"}),
         ]),
         html.Div(className="nav-right", children=[
-            dcc.Dropdown(
-                id="region-select",
-                options=[{"label": r, "value": r} for r in REGIONES],
-                value=DEFAULT_REGION,
-                clearable=False,
-                searchable=True,
-                persistence=True,
-                persistence_type="session",
-                className="nav-region-dd",
-            ),
-            html.Button("!", id="detail-toggle", className="detail-toggle", n_clicks=0, type="button",
-                        title="Mostrar u ocultar el detalle técnico"),
-            html.Button(
-                "☾",
-                id="theme-toggle",
-                className="toggle theme-icon-btn",
-                n_clicks=0,
-                type="button",
-                title="Cambiar entre modo claro y oscuro",
-                **{"aria-label": "Cambiar tema claro u oscuro"},
-            ),
+            _aviso_simulacion(),
+            boton("teclado", "Atajos de teclado (?)", "nav-ico", **{"data-accion": "atajos"}),
+            html.Button([icono("luna", "si-claro"), icono("sol", "si-oscuro")], id="theme-toggle",
+                        className="btn-ico nav-ico", n_clicks=0, type="button", title="Cambiar a modo oscuro",
+                        **{"aria-label": "Cambiar entre modo claro y oscuro"}),
+        ]),
+    ])
+
+
+def _aviso_simulacion() -> html.Div | None:
+    esc = simulacion.escenario()
+    if not esc:
+        return None
+    nombre = simulacion.NOMBRE[esc]
+    return html.Div([html.Span(className=f"punto-cond c-{nombre.lower()}"), f"Simulación: {nombre}"],
+                    className="sim-aviso", role="status",
+                    title=f"Episodio de {nombre} inventado a partir de las mediciones reales (TC_SIMULAR). "
+                          "No son datos reales y la bitácora no guarda salidas.")
+
+
+def _sin_datos(motivo: str) -> html.Div:
+    return html.Div(id="app-shell", className="app", children=[
+        html.Main(className="view", children=[
+            html.H1("Sin observaciones", className="home-title"),
+            html.P(motivo, className="home-text"),
+            html.P("Descárgalas con «make datos» y recarga la página.", className="notes"),
         ]),
     ])
 
 
 def create_layout() -> html.Div:
+    if not hay_datos():
+        return _sin_datos("Todavía no hay observaciones descargadas.")
+    try:
+        region_por_defecto()
+    except Exception as exc:  # noqa: BLE001
+        log.exception("No se pudieron leer las observaciones")
+        return _sin_datos(f"No se pudieron leer las observaciones: {exc}")
     return html.Div(id="app-shell", className="app", children=[
         dcc.Interval(id="refresh", interval=60_000, n_intervals=0),
         dcc.Store(id="data-key", storage_type="memory", data=data_key()),
         dcc.Store(id="theme", storage_type="memory"),
-        dcc.Store(id="meta-stamp", storage_type="memory", data=""),
-        dcc.Store(id="station", storage_type="session", data=DEFAULT_STATION),
-        dcc.Store(id="map-focus", storage_type="memory", data={"station": DEFAULT_STATION, "seq": 1}),
-        dcc.Store(id="modo", storage_type="session", data=modo.DEFECTO),
-        html.Div(id="modo-flag", className="modo-flag"),
+        dcc.Store(id="comuna", storage_type="local", data=comuna.POR_DEFECTO),
+        dcc.Store(id="region", storage_type="memory"),
+        dcc.Store(id="regiones-comuna", storage_type="memory", data=regiones_por_comuna()),
         navbar(),
         html.Main(dash.page_container, className="page"),
-        html.Div(id="tip-bank", style={"display": "none"}),
+        atajos(),
+        html.Div(id="toast", className="toast", role="status", **{"aria-live": "polite"}),
     ])
+
+
+ATAJOS = {
+    "Inicio y Mapa": [
+        ("F", "Mapa en pantalla completa (otra vez F o Esc para volver)"),
+        ("Esc", "Cerrar fichas, menús y la pantalla completa"),
+        ("1 · 2 · 3 · 4", "Capa: temperatura, aire, ozono, estaciones"),
+        ("/", "Buscar una comuna"),
+        ("L", "Ir a mi ubicación"),
+        ("R", "Cambiar de región en el mapa"),
+        ("C", "Volver a la comuna en el mapa"),
+        ("V", "Detener o mover el viento en la capa de temperatura"),
+        ("T", "Datos técnicos de la comuna"),
+        ("Shift", "Ver las cifras mientras lo mantienes"),
+        ("D", "Dejar las cifras siempre visibles"),
+    ],
+    "Mi bitácora": [
+        ("N", "Nueva salida"),
+        ("Ctrl ↵", "Guardar la salida"),
+        ("1 · 2 · 3", "Salidas · rutas · tu aire"),
+        ("← · →", "Mes anterior y siguiente"),
+        ("/", "Buscar en tus salidas"),
+        ("F · C", "Mapa en pantalla completa · ver todos tus lugares o rutas"),
+        ("Esc", "Cerrar el formulario, la ficha del lugar o de la ruta, o la pantalla completa"),
+    ],
+    "En todas partes": [("P", "Ocultar o mostrar el panel junto al mapa (en tableta y computador)"), ("?", "Esta ayuda")],
+}
+
+
+def atajos() -> html.Div:
+    grupos = []
+    for titulo, filas in ATAJOS.items():
+        grupos += [html.H3(titulo, className="atajos-grupo"),
+                   html.Dl([html.Div([html.Dt(html.Kbd(k)), html.Dd(t)]) for k, t in filas])]
+    return html.Div(id="atajos", className="atajos", children=html.Div([
+        html.Div([html.H2("Atajos", className="hoja-titulo"),
+                  boton("cerrar", "Cerrar (Esc)", **{"data-accion": "atajos"})], className="hoja-cab"),
+        *grupos,
+        html.P("El clic derecho abre menús con más opciones: en los mapas (seguir una comuna, ver una estación, "
+               "registrar una salida en un punto) y en cada salida de tu bitácora.", className="bl-note"),
+    ], className="atajos-caja", role="dialog", **{"aria-label": "Atajos de teclado"}))
 
 
 clientside_callback(
@@ -127,14 +139,15 @@ clientside_callback(
     function(n) {
         var t = 'light';
         try { t = localStorage.getItem('tc-theme') || 'light'; } catch (e) {}
-        if (n) { t = (t === 'dark') ? 'light' : 'dark'; }
+        t = t === 'light' ? 'light' : 'dark';
+        if (n) { t = t === 'dark' ? 'light' : 'dark'; }
         try { localStorage.setItem('tc-theme', t); } catch (e) {}
         document.documentElement.setAttribute('data-theme', t);
-        return [t, t === 'dark' ? '☀' : '☾'];
+        return [t, t === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'];
     }
     """,
     Output("theme", "data"),
-    Output("theme-toggle", "children"),
+    Output("theme-toggle", "title"),
     Input("theme-toggle", "n_clicks"),
 )
 
@@ -145,66 +158,28 @@ def tick(_, current):
     return dash.no_update if key == current else key
 
 
-@callback(
-    Output("tip-bank", "children"),
-    Input("region-select", "value"),
-    Input("data-key", "data"),
+def regiones_por_comuna() -> dict[str, str]:
+    defecto = region_por_defecto()
+    tabla = {o["comuna"]: None for o in comuna.opciones()}
+    for nombre in tabla:
+        c = comuna.buscar(nombre)
+        tabla[nombre] = comuna.region_mapa(c.region) or defecto
+    return {**tabla, "": tabla.get(comuna.POR_DEFECTO, defecto)}
+
+
+# en el navegador y no en el servidor: dos respuestas en vuelo podían llegar desordenadas
+clientside_callback(
+    """
+    function(nombre, tabla, actual) {
+        var r = tabla[nombre] || tabla[""];
+        return r === actual ? window.dash_clientside.no_update : r;
+    }
+    """,
+    Output("region", "data"),
+    Input("comuna", "data"),
+    State("regiones-comuna", "data"),
+    State("region", "data"),
 )
-def update_tip_bank(region, _):
-    return build_bank(region or DEFAULT_REGION)
-
-
-@callback(
-    Output("station", "data", allow_duplicate=True),
-    Output("map-focus", "data", allow_duplicate=True),
-    Input("_pages_location", "search"),
-    State("map-focus", "data"),
-    prevent_initial_call=True,
-)
-def station_from_url(search, current_focus):
-    if not search:
-        return dash.no_update, dash.no_update
-    qs = parse_qs(search.lstrip("?"))
-    st = qs.get("est", [None])[0]
-    if not st:
-        return dash.no_update, dash.no_update
-    seq = (current_focus or {}).get("seq", 0) + 1
-    return st, {"station": st, "seq": seq}
-
-
-@callback(
-    Output("station", "data", allow_duplicate=True),
-    Output("map-focus", "data", allow_duplicate=True),
-    Input("region-select", "value"),
-    State("map-focus", "data"),
-    prevent_initial_call=True,
-)
-def sync_station_on_region(region, current_focus):
-    st = default_station_for(region or DEFAULT_REGION)
-    seq = (current_focus or {}).get("seq", 0) + 1
-    return st, {"station": st, "seq": seq}
-
-
-@callback(Output("meta-stamp", "data"), Input("data-key", "data"), Input("region-select", "value"))
-def update_meta_stamp(_, region):
-    df = current_data(region or DEFAULT_REGION)
-    if df is None or df.empty or "timestamp" not in df.columns:
-        return data_source_label()
-    return f"Medición {latest_rows(df)['timestamp'].max():%d-%m-%Y %H:%M} · {data_source_label()}"
-
-
-def seleccionar(click, actual: str | None, foco: dict | None):
-    """Repetir la estación actual sube seq para recentrar el mapa."""
-    trig = ctx.triggered_id
-    if isinstance(trig, dict):
-        elegida = trig["name"] if ctx.triggered[0]["value"] else None
-    else:
-        elegida = (click or {}).get("points", [{}])[0].get("customdata")
-    if not elegida:
-        return no_update, no_update
-    if elegida == actual:
-        return elegida, {"station": elegida, "seq": (foco or {}).get("seq", 0) + 1}
-    return elegida, no_update
 
 
 @callback(
@@ -215,23 +190,3 @@ def highlight_active_link(pathname):
     actual = pathname or "/"
     paths = [o["id"]["path"] for o in ctx.outputs_list]
     return ["nav-link active" if p == actual else "nav-link" for p in paths]
-
-clientside_callback(
-    """
-    function(n, cls) {
-        if (!n) return [window.dash_clientside.no_update, window.dash_clientside.no_update];
-        const isExp = !(cls || '').includes('is-expanded');
-        const nextCls = isExp ? (cls + ' is-expanded').trim() : cls.replace('is-expanded', '').trim();
-        requestAnimationFrame(() => {
-            const plot = document.querySelector('.panel.is-expanded .js-plotly-plot');
-            if (plot && window.Plotly) window.Plotly.Plots.resize(plot);
-        });
-        return [nextCls, isExp ? '✕' : '⤢'];
-    }
-    """,
-    Output({"type": "panel-box", "id": MATCH}, "className"),
-    Output({"type": "expand-btn", "id": MATCH}, "children"),
-    Input({"type": "expand-btn", "id": MATCH}, "n_clicks"),
-    State({"type": "panel-box", "id": MATCH}, "className"),
-    prevent_initial_call=True,
-)

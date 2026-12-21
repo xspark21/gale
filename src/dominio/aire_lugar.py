@@ -5,6 +5,7 @@ import logging
 import numpy as np
 
 from src.datos import series
+from src.datos.geo import haversine_km
 from src.dominio.gec import clasificar
 
 log = logging.getLogger(__name__)
@@ -14,8 +15,8 @@ MAX_KM = 150.0
 
 
 def region_del_lugar(lat: float, lon: float) -> str | None:
-    cat = series.CATALOG_DF.dropna(subset=["lat", "lon"])
-    d = series.haversine_km(lat, lon, cat["lat"].to_numpy(float), cat["lon"].to_numpy(float))
+    cat = series.catalogo().dropna(subset=["lat", "lon"])
+    d = haversine_km(lat, lon, cat["lat"].to_numpy(float), cat["lon"].to_numpy(float))
     i = int(np.nanargmin(d))
     return str(cat.iloc[i]["region"]) if d[i] <= MAX_KM else None
 
@@ -31,7 +32,7 @@ def aire_en(coords: tuple[float, float] | None, region_respaldo: str) -> dict | 
 
         km = None
         if coords:
-            d = series.haversine_km(coords[0], coords[1], filas["lat"].to_numpy(float), filas["lon"].to_numpy(float))
+            d = haversine_km(coords[0], coords[1], filas["lat"].to_numpy(float), filas["lon"].to_numpy(float))
             i = int(np.nanargmin(d))
             fila, km = filas.iloc[i], float(d[i])
         else:

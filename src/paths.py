@@ -10,8 +10,11 @@ COMUNAS_GEOJSON = GEO / "comunas_chile.geojson"
 COMUNAS_SHP_DIR = GEO / "comunas"
 
 CATALOGO = DATA / "catalogo"
-OBS_REAL_CSV = DATA / "real" / "observaciones.csv"
+OBS_DB = Path(os.environ.get("TC_OBS_DB", DATA / "real" / "observaciones.sqlite3"))
+PRONOSTICO_DB = Path(os.environ.get("TC_PRONOSTICO_DB", DATA / "real" / "pronostico.sqlite3"))
 
 ESTADO = DATA / "estado"
-BITACORA_JSON = Path(os.environ.get("BITACORA_PATH", ESTADO / "bitacora.json"))
+BITACORA_DB = Path(os.environ.get("TC_BITACORA_DB", ESTADO / "bitacora.sqlite3"))
+RESPALDOS = DATA / "respaldos"
 SECRET_KEY_FILE = ESTADO / "secret_key"
+DESCARGAS_JSONL = ESTADO / "descargas.jsonl"

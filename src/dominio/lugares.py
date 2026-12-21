@@ -8,8 +8,8 @@ import urllib.parse
 import urllib.request
 from functools import lru_cache
 
-from src.dominio.bitacora import _bbox_centro, _norm
-from src.paths import CATALOGO, COMUNAS_GEOJSON
+from src.datos.geo import compacto, comunas, haversine_km
+from src.paths import CATALOGO
 
 LUGARES_JSON = CATALOGO / "lugares.json"
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search")
@@ -30,29 +30,13 @@ REGIONES_ORDEN = [
     ("loslagos", "Los Lagos"), ("aysen", "Aysén"), ("magallanes", "Magallanes y la Antártica Chilena"),
 ]
 NOMBRE_REGION = dict(REGIONES_ORDEN)
-_CODIGOS = {"15": "arica", "1": "tarapaca", "2": "antofagasta", "3": "atacama", "4": "coquimbo",
-            "5": "valparaiso", "13": "metropolitana", "6": "ohiggins", "7": "maule", "16": "nuble",
-            "8": "biobio", "9": "araucania", "14": "losrios", "10": "loslagos", "11": "aysen",
-            "12": "magallanes"}
-_CLAVES_REGION = ("region", "nom_reg", "nombre_region", "nom_region", "reg", "cod_reg", "codregion",
-                  "cod_region", "region_cod")
-_CLAVES_NOMBRE = ("comuna", "nom_com", "nombre_comuna", "nom_comuna", "nombre", "name")
 
 
 def region_de(valor) -> str | None:
-    """Acepta nombre de región o código CUT."""
     if valor is None:
         return None
-    crudo = str(valor).strip()
-    if crudo.isdigit():
-        return _CODIGOS.get(crudo.lstrip("0"))
-    t = _norm(crudo)
+    t = compacto(valor)
     return next((k for k, _ in REGIONES_ORDEN if k in t), None)
-
-
-def _prop(props: dict, claves) -> object:
-    bajas = {k.lower(): v for k, v in props.items()}
-    return next((bajas[c] for c in claves if bajas.get(c) not in (None, "")), None)
 
 
 @lru_cache(maxsize=1)
@@ -68,22 +52,9 @@ def _locales() -> tuple[dict, ...]:
                 })
     except (OSError, ValueError, KeyError):
         pass
-    try:
-        with open(COMUNAS_GEOJSON, encoding="utf-8") as f:
-            for ft in json.load(f).get("features", []):
-                props = ft.get("properties") or {}
-                nombre = _prop(props, _CLAVES_NOMBRE)
-                centro = _bbox_centro((ft.get("geometry") or {}).get("coordinates"))
-                if isinstance(nombre, str) and centro:
-                    out.append({"nombre": nombre, "tipo": "Comuna", "lat": centro[0], "lon": centro[1],
-                                "fuente": "comuna", "region": region_de(_prop(props, _CLAVES_REGION))})
-    except (OSError, ValueError):
-        pass
+    out += [{"nombre": c.nombre, "tipo": "Comuna", "lat": c.lat, "lon": c.lon, "fuente": "comuna",
+             "region": region_de(c.region)} for c in comunas()]
     return tuple(out)
-
-
-def comunas_con_region() -> bool:
-    return any(l["fuente"] == "comuna" and l["region"] for l in _locales())
 
 
 def _de_region(l: dict, region: str | None) -> bool:
@@ -94,20 +65,20 @@ def populares(n: int = 12, region: str | None = None) -> list[dict]:
     cat = [l for l in _locales() if l["fuente"] == "catalogo" and _de_region(l, region)]
     if cat or not region:
         return cat[:n]
-    comunas = sorted((l for l in _locales() if l["fuente"] == "comuna" and l["region"] == region),
-                     key=lambda l: l["nombre"])
-    return comunas[:n]
+    de_la_region = sorted((l for l in _locales() if l["fuente"] == "comuna" and l["region"] == region),
+                          key=lambda l: l["nombre"])
+    return de_la_region[:n]
 
 
 def buscar_locales(consulta: str, limite: int = LIMITE, region: str | None = None) -> list[dict]:
-    palabras = [_norm(p) for p in consulta.split() if _norm(p)]
+    palabras = [compacto(p) for p in consulta.split() if compacto(p)]
     if not palabras:
         return []
     hallados = []
     for l in _locales():
-        texto = _norm(f"{l['nombre']} {l['tipo']}")
+        texto = compacto(f"{l['nombre']} {l['tipo']}")
         if all(p in texto for p in palabras):
-            empieza = _norm(l["nombre"]).startswith(palabras[0])
+            empieza = compacto(l["nombre"]).startswith(palabras[0])
             hallados.append((bool(region) and l.get("region") != region, not empieza, len(l["nombre"]), l))
     hallados.sort(key=lambda t: t[:3])
     return [l for *_, l in hallados[:limite]]
@@ -119,13 +90,23 @@ _token = 0
 _ultimo = 0.0
 _cache: dict[str, list[dict]] = {}
 
-_TIPOS_OSM = {"peak": "Cerro", "hill": "Cerro", "volcano": "Volcán", "park": "Parque",
-              "nature_reserve": "Reserva", "national_park": "Parque", "administrative": "Zona administrativa",
-              "city": "Ciudad", "suburb": "Barrio"}
+_TIPOS_OSM = {
+    "peak": "Cerro", "hill": "Cerro", "ridge": "Cordón", "saddle": "Portezuelo", "volcano": "Volcán",
+    "valley": "Valle", "glacier": "Glaciar", "waterfall": "Cascada", "viewpoint": "Mirador",
+    "water": "Laguna", "lake": "Laguna", "river": "Río", "stream": "Estero", "beach": "Playa",
+    "park": "Parque", "garden": "Jardín", "nature_reserve": "Reserva", "national_park": "Parque nacional",
+    "protected_area": "Área protegida", "square": "Plaza", "stadium": "Estadio", "pitch": "Cancha",
+    "sports_centre": "Centro deportivo", "track": "Sendero", "path": "Sendero", "footway": "Sendero",
+    "cycleway": "Ciclovía", "pedestrian": "Paseo", "residential": "Calle", "living_street": "Calle",
+    "primary": "Avenida", "secondary": "Avenida", "tertiary": "Calle", "unclassified": "Camino",
+    "camp_site": "Camping", "alpine_hut": "Refugio", "shelter": "Refugio", "administrative": "Zona administrativa",
+    "city": "Ciudad", "town": "Ciudad", "village": "Pueblo", "hamlet": "Caserío", "suburb": "Barrio",
+    "neighbourhood": "Barrio", "quarter": "Barrio",
+}
 
 
 def _parsear_osm(datos) -> list[dict]:
-    out = []
+    out, vistos = [], set()
     for it in datos if isinstance(datos, list) else []:
         try:
             lat, lon = float(it["lat"]), float(it["lon"])
@@ -133,18 +114,20 @@ def _parsear_osm(datos) -> list[dict]:
             continue
         todas = [p.strip() for p in (it.get("display_name") or "").split(",") if p.strip()]
         region = next((region_de(p) for p in todas if p.startswith(("Región", "Region"))), None)
-        partes = [p for p in todas if not p.startswith(("Provincia de", "Región", "Region")) and p != "Chile"]
+        partes = [p for p in todas if not p.startswith(("Provincia de", "Región", "Region")) and p != "Chile"
+                  and not p.replace(" ", "").isdigit()]
         nombre = ", ".join(partes[:3]) or it.get("name") or ""
-        if not nombre:
+        tipo = _TIPOS_OSM.get(it.get("type"), "Lugar")
+        if not nombre or (nombre, tipo) in vistos:
             continue
-        tipo = _TIPOS_OSM.get(it.get("type"), (it.get("type") or "Lugar").replace("_", " ").capitalize())
+        vistos.add((nombre, tipo))
         out.append({"nombre": nombre, "tipo": tipo, "lat": lat, "lon": lon, "fuente": "osm", "region": region})
     return out
 
 
 def _consultar_osm(consulta: str) -> list[dict] | None:
     global _token, _ultimo
-    clave = _norm(consulta)
+    clave = compacto(consulta)
     if clave in _cache:
         return _cache[clave]
     with _lock_token:
@@ -180,7 +163,7 @@ def _consultar_osm(consulta: str) -> list[dict] | None:
 def buscar(consulta: str, region: str | None = None, limite: int = LIMITE) -> tuple[list[dict], str]:
     """estado_osm: ok, sin_conexion u omitido."""
     q = (consulta or "").strip()
-    if len(_norm(q)) < 2:
+    if len(compacto(q)) < 2:
         return populares(region=region), "omitido"
     res = buscar_locales(q, limite, region)
     estado = "omitido"
@@ -190,11 +173,50 @@ def buscar(consulta: str, region: str | None = None, limite: int = LIMITE) -> tu
             estado = "sin_conexion"
         else:
             estado = "ok"
-            vistos = {_norm(l["nombre"]) for l in res}
-            res += [l for l in osm if _norm(l["nombre"]) not in vistos]
+            vistos = {compacto(l["nombre"]) for l in res}
+            res += [l for l in osm if compacto(l["nombre"]) not in vistos]
     if region:
         res.sort(key=lambda l: l.get("region") != region)
     return res[:limite], estado
+
+
+@lru_cache(maxsize=1)
+def _centros_comunas() -> dict[str, tuple[float, float]]:
+    return {compacto(c.nombre): (c.lat, c.lon) for c in comunas()}
+
+
+def _del_catalogo(clave: str) -> dict | None:
+    """«Cerro San Cristóbal» o «Subida al Cerro Manquehue» calzan con su lugar del catálogo."""
+    for l in sorted((l for l in _locales() if l["fuente"] == "catalogo"), key=lambda l: -len(l["nombre"])):
+        nombre = compacto(l["nombre"].split(",")[0])
+        if (len(clave) >= 10 and compacto(l["nombre"]).startswith(clave)) or nombre in clave:
+            return l
+    return None
+
+
+def coordenadas(texto: str | None) -> tuple[float, float] | None:
+    clave = compacto(texto)
+    if not clave:
+        return None
+    # antes que las comunas: «Parque O'Higgins» contiene el nombre de una comuna de Aysén
+    lugar = _del_catalogo(clave)
+    if lugar:
+        return lugar["lat"], lugar["lon"]
+    centros = _centros_comunas()
+    if clave in centros:
+        return centros[clave]
+    # «Cerro Pochoco, Lo Barnechea» calza con «lobarnechea»; gana el nombre más largo
+    nombre = next((n for n in sorted(centros, key=len, reverse=True) if len(n) >= 4 and n in clave), None)
+    return centros[nombre] if nombre else None
+
+
+def del_catalogo_cerca(lat: float, lon: float, max_km: float = 1.5) -> dict | None:
+    cat = [l for l in _locales() if l["fuente"] == "catalogo"]
+    if not cat:
+        return None
+    d = [float(haversine_km(lat, lon, l["lat"], l["lon"])) for l in cat]
+    i = min(range(len(cat)), key=d.__getitem__)
+    return cat[i] if d[i] <= max_km else None
 
 
 def detalle_region(lugar: dict) -> str:

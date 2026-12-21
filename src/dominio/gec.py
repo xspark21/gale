@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import date
 
 import pandas as pd
 
@@ -24,16 +23,6 @@ UMBRALES = (  # de mayor a menor: categoria_de toma el primero que se alcanza
     Umbral("Alerta", 180, 80, 200),
     Umbral("Regular", 130, 50, 100),
 )
-
-COLORES = {
-    "Bueno": ("#2e9e5b", "#ffffff"),
-    "Regular": ("#f2c230", "#222222"),
-    "Alerta": ("#f28c28", "#222222"),
-    "Preemergencia": ("#d64545", "#ffffff"),
-    "Emergencia": ("#7b1f4b", "#ffffff"),
-}
-NEUTRO = "#9aa0a6"
-
 
 @dataclass(frozen=True)
 class Clasificacion:
@@ -70,14 +59,6 @@ def clasificar(pm10: float | None, pm25: float | None) -> Clasificacion:
     return Clasificacion(CONDICIONES[max(r10, r25, 0)], c10, c25, det)
 
 
-def color(cond: str) -> str:
-    return COLORES[cond][0] if cond in COLORES else NEUTRO
-
-
-def en_periodo_gec(d: date) -> bool:
-    return 5 <= d.month <= 8
-
-
 def condiciones_24h(df: pd.DataFrame) -> pd.DataFrame:
     """Ventana de tiempo, no de filas: con huecos promedia menos horas y n_horas lo muestra."""
     fin = df.groupby("estacion")["timestamp"].transform("max")
@@ -92,8 +73,8 @@ def condiciones_24h(df: pd.DataFrame) -> pd.DataFrame:
     return m
 
 
-def rangos() -> list[tuple[str, str]]:
-    u = list(reversed(UMBRALES))
-    out = [("Bueno", f"MP2,5 < {u[0].pm25:g} · MP10 < {u[0].pm10:g}")]
-    out += [(x.condicion, f"MP2,5 ≥ {x.pm25:g} · MP10 ≥ {x.pm10:g}") for x in u]
-    return out
+def ranking(latest: pd.DataFrame, cond24: pd.DataFrame) -> pd.DataFrame:
+    """Última medición con los promedios de 24 h (pm10_24, pm25_24), de la peor estación a la mejor."""
+    promedios = cond24[["pm10", "pm25", "nivel", "cond"]].rename(columns={"pm10": "pm10_24", "pm25": "pm25_24"})
+    return (latest.merge(promedios, left_on="estacion", right_index=True, how="inner")
+            .sort_values(["nivel", "pm25_24"], ascending=False))

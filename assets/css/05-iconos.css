@@ -1,0 +1,58 @@
+/* Cada .ico-<nombre> enmascara assets/iconos/<nombre>.svg y toma el color del texto. */
+.ico {
+  display: inline-block;
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat;
+  mask: var(--ico) center / contain no-repeat;
+}
+.ico-basura { --ico: url("../iconos/basura.svg"); }
+.ico-buscar { --ico: url("../iconos/buscar.svg"); }
+.ico-calendario { --ico: url("../iconos/calendario.svg"); }
+.ico-camara { --ico: url("../iconos/camara.svg"); }
+.ico-caminar { --ico: url("../iconos/caminar.svg"); }
+.ico-centrar { --ico: url("../iconos/centrar.svg"); }
+.ico-cerrar { --ico: url("../iconos/cerrar.svg"); }
+.ico-check { --ico: url("../iconos/check.svg"); }
+.ico-chevron { --ico: url("../iconos/chevron.svg"); }
+.ico-cigarrillo { --ico: url("../iconos/cigarrillo.svg"); }
+.ico-copiar { --ico: url("../iconos/copiar.svg"); }
+.ico-correr { --ico: url("../iconos/correr.svg"); }
+.ico-deshacer { --ico: url("../iconos/deshacer.svg"); }
+.ico-estacion { --ico: url("../iconos/estacion.svg"); }
+.ico-externo { --ico: url("../iconos/externo.svg"); }
+.ico-flecha { --ico: url("../iconos/flecha.svg"); }
+.ico-gota { --ico: url("../iconos/gota.svg"); }
+.ico-grafico { --ico: url("../iconos/grafico.svg"); }
+.ico-lista { --ico: url("../iconos/lista.svg"); }
+.ico-llama { --ico: url("../iconos/llama.svg"); }
+.ico-lluvia { --ico: url("../iconos/lluvia.svg"); }
+.ico-luna { --ico: url("../iconos/luna.svg"); }
+.ico-mapa { --ico: url("../iconos/mapa.svg"); }
+.ico-mas { --ico: url("../iconos/mas.svg"); }
+.ico-mascarilla { --ico: url("../iconos/mascarilla.svg"); }
+.ico-mascarilla-no { --ico: url("../iconos/mascarilla-no.svg"); }
+.ico-maximizar { --ico: url("../iconos/maximizar.svg"); }
+.ico-minimizar { --ico: url("../iconos/minimizar.svg"); }
+.ico-montana { --ico: url("../iconos/montana.svg"); }
+.ico-nieve { --ico: url("../iconos/nieve.svg"); }
+.ico-nube { --ico: url("../iconos/nube.svg"); }
+.ico-panel { --ico: url("../iconos/panel.svg"); }
+.ico-paraguas { --ico: url("../iconos/paraguas.svg"); }
+.ico-parcial { --ico: url("../iconos/parcial.svg"); }
+.ico-pin { --ico: url("../iconos/pin.svg"); }
+.ico-pulmones { --ico: url("../iconos/pulmones.svg"); }
+.ico-reloj { --ico: url("../iconos/reloj.svg"); }
+.ico-repetir { --ico: url("../iconos/repetir.svg"); }
+.ico-ruta { --ico: url("../iconos/ruta.svg"); }
+.ico-salir { --ico: url("../iconos/salir.svg"); }
+.ico-sol { --ico: url("../iconos/sol.svg"); }
+.ico-teclado { --ico: url("../iconos/teclado.svg"); }
+.ico-ubicacion { --ico: url("../iconos/ubicacion.svg"); }
+.ico-ubicacion-llena { --ico: url("../iconos/ubicacion-llena.svg"); }
+.ico-usuario { --ico: url("../iconos/usuario.svg"); }
+.ico-ventana { --ico: url("../iconos/ventana.svg"); }
+.ico-ventana-cerrada { --ico: url("../iconos/ventana-cerrada.svg"); }
+.ico-viento { --ico: url("../iconos/viento.svg"); }

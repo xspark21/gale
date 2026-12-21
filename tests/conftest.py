@@ -1,0 +1,72 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.datos import almacen, observaciones, pronostico, series
+from src.dominio import estacion
+from src.dominio.clima_comunal import hora_actual
+
+RM = "Región Metropolitana de Santiago"
+VALPO = "Región de Valparaíso"
+FIN = pd.Timestamp("2026-12-01 12:00")
+
+ESTACIONES = [
+    (1, "Parque O'Higgins", "Santiago", RM, -33.46, -70.66, 30.0, FIN),
+    (2, "Las Condes", "Las Condes", RM, -33.38, -70.52, 12.0, FIN),
+    (3, "Viña del Mar", "Viña del Mar", VALPO, -33.02, -71.55, 8.0, FIN),
+    (4, "Quilpué", "Quilpué", VALPO, -33.05, -71.44, 20.0, FIN - pd.Timedelta(hours=30)),
+]
+
+
+def _filas(key, nombre, comuna, region, lat, lon, pm25, fin):
+    horas = pd.date_range(end=fin, periods=60, freq="h")
+    n = len(horas)
+    return pd.DataFrame({
+        "key": key, "estacion": nombre, "comuna": comuna, "region": region, "lat": lat, "lon": lon,
+        "hora": horas, "pm10": pm25 * 2, "pm25": pm25, "o3": 40.0 if key == 2 else np.nan,
+        "T": np.linspace(10, 20, n), "RH": 60.0, "ws": 2.0, "wd": 180.0, "precip": 0.0, "pres": 1013.0,
+    })
+
+
+def _limpiar_caches():
+    series._observaciones.cache_clear()
+    series._catalogo.cache_clear()
+    estacion._crudas.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def sin_bases_reales(tmp_path, monkeypatch):
+    monkeypatch.setattr(pronostico, "PRONOSTICO_DB", tmp_path / "sin-pronostico.sqlite3")
+    monkeypatch.setattr(observaciones, "OBS_DB", tmp_path / "sin-observaciones.sqlite3")
+    monkeypatch.setattr(almacen, "BITACORA_DB", tmp_path / "sin-bitacora.sqlite3")
+
+
+@pytest.fixture
+def con_datos(tmp_path, monkeypatch):
+    ruta = tmp_path / "observaciones.sqlite3"
+    monkeypatch.setattr(observaciones, "OBS_DB", ruta)
+    observaciones.guardar(pd.concat([_filas(*e) for e in ESTACIONES]))
+    _limpiar_caches()
+    yield ruta
+    _limpiar_caches()
+
+
+@pytest.fixture
+def sin_datos(tmp_path, monkeypatch):
+    monkeypatch.setattr(observaciones, "OBS_DB", tmp_path / "no-existe.sqlite3")
+    _limpiar_caches()
+
+
+@pytest.fixture
+def con_pronostico(tmp_path, monkeypatch):
+    monkeypatch.setattr(pronostico, "PRONOSTICO_DB", tmp_path / "pronostico.sqlite3")
+    horas = pd.date_range(hora_actual().normalize() - pd.Timedelta(days=1), periods=96, freq="h")
+    pm25 = {"Santiago": 20.0, "Las Condes": 10.0, "Viña del Mar": 60.0, "Arica": 8.0}
+    df = pd.concat([pd.DataFrame({
+        "comuna": comuna, "hora": horas, "T": np.r_[np.full(24, 12.0), np.linspace(10, 25, 72)] + i, "RH": 50.0, "precip": 0.0,
+        "prob_lluvia": 10.0, "ws": 8.0, "wd": 200.0, "codigo": 2,
+        "pm25": pm, "pm10": pm * 1.5, "o3": 30.0, "no2": 5.0,
+    }) for i, (comuna, pm) in enumerate(pm25.items())])
+    pronostico.guardar_clima(df)
+    pronostico.guardar_aire(df)
+    return pronostico.ruta()

@@ -1,0 +1,204 @@
+.seg {
+  cursor: pointer;
+  transition: background-color .12s ease, transform .12s ease;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: .79rem;
+  font-weight: 600;
+}
+.seg:hover { color: var(--fg); }
+@media (hover: hover) {
+  .seg:not(.on):hover { background-color: var(--hover); }
+}
+.seg:active { background-color: var(--press); transform: scale(.97); }
+.seg.on {
+  background-color: var(--seg-on);
+  box-shadow: var(--seg-sombra);
+  color: var(--fg);
+}
+.seg.on:active { background-color: var(--accent-pressed); }
+
+@media (pointer: coarse) {
+  .seg { min-height: 44px; min-width: 44px; }
+}
+
+.table-wrap { overflow: auto; min-height: 0; }
+table.data { width: 100%; border-collapse: collapse; }
+.data th,
+.data td {
+  padding: var(--s3);
+  text-align: left;
+  white-space: nowrap;
+}
+.data th.num,
+.data td.num { text-align: right; }
+.data thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font: 500 .75rem var(--sans);
+  letter-spacing: .01em;
+  text-transform: none;
+  color: var(--muted);
+}
+.data tbody td { border-bottom: 1px solid var(--line); font-size: .9375rem; }
+.data tbody td:first-child { font-weight: 600; }
+.data tbody tr:last-child td { border-bottom: 0; }
+.data tfoot td { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
+.data tfoot tr + tr td { border-top: 0; }
+.over { font-weight: 700; }
+
+.bl-note {
+  margin: 0;
+  font-size: .8125rem;
+  line-height: 1.35;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.notes {
+  margin-top: var(--s3);
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.notes strong,
+.notes b { font-weight: 600; color: var(--fg); }
+.unit { font-size: .8125rem; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.us-label {
+  font-size: .75rem;
+  font-weight: 500;
+  letter-spacing: .01em;
+  color: var(--muted);
+}
+
+.dash-dropdown { color: var(--fg) !important; }
+.dash-dropdown-content,
+[data-radix-popper-content-wrapper] [role="listbox"],
+[data-radix-popper-content-wrapper] > div {
+  background-color: var(--surface) !important;
+  border: 0 !important;
+  border-radius: var(--radius-lg) !important;
+  color: var(--fg) !important;
+  box-shadow: var(--shadow-pop) !important;
+}
+.dash-dropdown-search-container,
+.dash-dropdown-search,
+[data-radix-popper-content-wrapper] input {
+  background-color: var(--fill) !important;
+  border: 0 !important;
+  border-radius: var(--radius-sm) !important;
+  color: var(--fg) !important;
+  font-size: 13px;
+}
+.dash-dropdown-option,
+[data-radix-popper-content-wrapper] [role="option"] {
+  background-color: var(--surface) !important;
+  color: var(--fg) !important;
+  font-size: 13px;
+  cursor: pointer;
+}
+.dash-dropdown-option:hover,
+.dash-dropdown-option[data-highlighted],
+[data-radix-popper-content-wrapper] [role="option"]:hover,
+[data-radix-popper-content-wrapper] [role="option"][data-highlighted] {
+  background-color: var(--hover) !important;
+}
+button.dash-dropdown {
+  background-color: var(--surface) !important;
+  border: 0 !important;
+}
+button.dash-dropdown * { color: var(--fg) !important; }
+
+@media (max-width: 600px) {
+  .data th, .data td { padding: 8px 10px; }
+}
+
+.btn-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+  color: var(--fg);
+  cursor: pointer;
+  transition: background-color .15s ease, transform .1s ease;
+}
+.btn-ico:hover { background: var(--press); }
+.btn-ico:active { transform: scale(.95); }
+.btn-ico .ico { width: 20px; height: 20px; }
+.nav-ico { background: none; }
+.nav-ico:hover { background: var(--fill); }
+:root[data-theme="dark"] .si-claro,
+:root:not([data-theme="dark"]) .si-oscuro { display: none; }
+
+.accion {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+  color: var(--fg);
+  font-size: .8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.accion:hover { background: var(--press); }
+.accion .ico { width: 15px; height: 15px; color: var(--accent); }
+.accion.is-on, .accion:disabled { background: none; color: var(--muted); cursor: default; }
+
+/* sin anillo al enfocar (ni el de Dash ni el global): con teclado se marca con el fondo */
+.dash-input-container,
+.dash-textarea { border-color: transparent !important; }
+.dash-input-container:focus-within,
+.dash-input-container:has(:focus-visible),
+.dash-textarea:focus-within,
+.dash-textarea:focus-visible,
+.dash-datepicker-input-wrapper:focus-within,
+.dash-datepicker-input-wrapper:has(:focus-visible),
+button.dash-dropdown:focus,
+button.dash-dropdown:focus-visible { border-color: transparent !important; outline: none !important; }
+button.dash-dropdown:focus-visible { background-color: var(--hover) !important; }
+
+.dash-dropdown-search-container,
+.dash-dropdown-search-container:focus-within {
+  border: 0 !important;
+  outline: none !important;
+  background: var(--fill) !important;
+}
+.dash-dropdown-search,
+.dash-dropdown-search:focus,
+.dash-dropdown-search:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+.dash-dropdown-search-container:focus-within .dash-dropdown-search-icon { color: var(--muted) !important; }
+.dash-dropdown-option { border: 0 !important; }
+.dash-dropdown-option:focus-visible { outline: none; background-color: var(--hover) !important; }
+.dash-dropdown-option[aria-disabled="true"],
+.dash-dropdown-option.disabled,
+.dash-dropdown-option:has(input:disabled) {
+  cursor: default;
+  color: var(--muted) !important;
+  font-size: .75rem;
+  font-weight: 600;
+  background: var(--surface) !important;
+}

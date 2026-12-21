@@ -1,0 +1,98 @@
+/* Los colores de condición (--c-*) los inyecta main.py desde src/ui/tema.py. */
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root,
+[data-theme="light"] {
+  --bg: #f2f2f7;
+  --surface: #ffffff;
+  --surface-2: #f2f2f7;
+  --hover: #ececf1;
+  --fill: #e8e8ed;
+  --press: #dcdce1;
+  --seg-on: #ffffff;
+  --seg-sombra: 0 1px 3px rgba(0,0,0,.12), 0 1px 1px rgba(0,0,0,.04);
+  --fg: #1c1c1e;
+  --muted: #636366;
+  --line: rgba(60,60,67,.12);
+  --line-strong: rgba(60,60,67,.24);
+  --accent: #0062cc;
+  --accent-fill: #0066d6;
+  --accent-hover: #005bbf;
+  --accent-pressed: #004a9c;
+  --accent-soft: rgba(0,102,214,.10);
+  --on-accent: #ffffff;
+  --bad: #c4261d;
+  --bad-soft: rgba(196,38,29,.10);
+  --shadow: none;
+  --shadow-pop: 0 12px 32px rgba(0,0,0,.16);
+  --sombra-flotante: 0 1px 3px rgba(0,0,0,.10), 0 4px 14px rgba(0,0,0,.08);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  --bg: #000000;
+  --surface: #1c1c1e;
+  --surface-2: #2c2c2e;
+  --hover: #2c2c2e;
+  --fill: #2c2c2e;
+  --press: #3a3a3c;
+  --seg-on: #48484a;
+  --seg-sombra: none;
+  --fg: #f2f2f7;
+  --muted: #a1a1a6;
+  --line: rgba(120,120,128,.24);
+  --line-strong: rgba(120,120,128,.42);
+  --accent: #5aaaff;
+  --accent-fill: #0a6cd9;
+  --accent-hover: #0a63c7;
+  --accent-pressed: #0855ad;
+  --accent-soft: rgba(90,170,255,.16);
+  --on-accent: #ffffff;
+  --bad: #ff6961;
+  --bad-soft: rgba(255,105,97,.16);
+  --shadow: none;
+  --shadow-pop: 0 12px 32px rgba(0,0,0,.6);
+  --sombra-flotante: 0 2px 10px rgba(0,0,0,.55);
+  color-scheme: dark;
+}
+
+:root {
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 40px;
+  --s7: 64px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --pad: clamp(16px, 3vw, 44px);
+  --nav-h: 56px;
+  --lado: 420px;
+}
+
+/* Dash 4 trae su paleta (acento morado): sus componentes toman la de Gale */
+:root[data-theme] {
+  --Dash-Fill-Interactive-Strong: var(--accent-fill);
+  --Dash-Fill-Interactive-Weak: var(--accent-soft);
+  --Dash-Fill-Inverse-Strong: var(--surface);
+  --Dash-Fill-Primary-Hover: var(--hover);
+  --Dash-Fill-Primary-Active: var(--press);
+  --Dash-Fill-Disabled: var(--fill);
+  --Dash-Stroke-Strong: var(--line-strong);
+  --Dash-Stroke-Weak: var(--line);
+  --Dash-Text-Strong: var(--fg);
+  --Dash-Text-Primary: var(--fg);
+  --Dash-Text-Weak: var(--muted);
+  --Dash-Text-Disabled: var(--muted);
+}

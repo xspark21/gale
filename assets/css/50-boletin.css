@@ -1,0 +1,53 @@
+.bl-kicker {
+  margin: 0 0 4px;
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.us-gale-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 5px 15px 5px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--fg);
+  transition: background-color .16s ease;
+}
+.us-gale-badge:hover { background-color: var(--hover); }
+.us-gale-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.18;
+}
+.us-gale-name {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.us-gale-label { font-size: 13px; font-weight: 600; }
+
+.bl-card {
+  margin-bottom: var(--s4);
+  padding: var(--s5) var(--s5) var(--s4);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.bl-card-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.02em;
+  color: var(--fg);
+}
+
+@media (max-width: 640px) {
+  .bl-card, .bl-hero { padding: var(--s4); }
+}

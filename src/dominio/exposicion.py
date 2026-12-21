@@ -3,10 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.dominio.interpretacion import CIG_PM25_DIA
-
 COTA_VALLE_M = 550.0
-VOLUMEN_DIA_M3 = 14.4
 
 PERFILES_ACTIVIDAD = {
     "Caminata": {
@@ -72,17 +69,12 @@ class ResultadoExposicion:
     altitud_m: float
     altitud_es_defecto: bool
     ve_l_min: float
-    volumen_aire_m3: float
-    factor_altura: float
     pureza_relativa_pct: int
     pm25_base: float
     pm10_base: float
     pm25_efectivo: float
-    pm10_efectivo: float
     pm25_inhalado_ug: float
     pm10_inhalado_ug: float
-    equiv_cigarrillos_actividad: float
-    explicacion_altura: str
 
 
 def inferir_altitud_lugar(comuna_lugar: str, actividad: str) -> tuple[float, bool]:
@@ -94,33 +86,18 @@ def inferir_altitud_lugar(comuna_lugar: str, actividad: str) -> tuple[float, boo
     return float(perfil["cota_defecto_m"]), True
 
 
-def calcular_factor_altura(altitud_m: float, condicion: str) -> tuple[float, int, str]:
+def calcular_factor_altura(altitud_m: float, condicion: str) -> tuple[float, int]:
+    """(factor sobre la concentración del valle, descuento en %)."""
     cota = max(0.0, min(float(altitud_m), 5500.0))
     if cota <= 650.0:
-        return (
-            1.0,
-            100,
-            f"Cota de valle ({cota:.0f} m s. n. m.): se aplica el 100 % de la concentración superficial prevista.",
-        )
+        return 1.0, 0
 
     desnivel = cota - COTA_VALLE_M
     episodio = condicion in ("Alerta", "Preemergencia", "Emergencia")
     piso = 0.65 if episodio else 0.45
     reduccion = min(1.0 - piso, (desnivel / 100.0) * 0.045)
     factor = round(max(piso, 1.0 - reduccion), 3)
-    pureza_pct = int(round((1.0 - factor) * 100))
-
-    if episodio:
-        nota = (
-            f"Cota {cota:.0f} m s. n. m. (+{desnivel:.0f} m sobre valle): reducción estimada de ~{pureza_pct} % "
-            f"(factor {factor:.2f}×). Al haber {condicion}, la columna contaminada sube y se mantiene un piso mínimo de {int(piso * 100)} %."
-        )
-    else:
-        nota = (
-            f"Cota {cota:.0f} m s. n. m. (+{desnivel:.0f} m sobre valle): aire ~{pureza_pct} % menos cargado "
-            f"que el valle (factor {factor:.2f}×) por menor influencia de emisiones urbanas bajas."
-        )
-    return factor, pureza_pct, nota
+    return factor, int(round((1.0 - factor) * 100))
 
 
 def estimar_exposicion(
@@ -154,7 +131,7 @@ def estimar_exposicion(
     else:
         cota, alt_defecto = inferir_altitud_lugar(comuna_lugar, act)
 
-    factor_alt, pureza_pct, exp_alt = calcular_factor_altura(cota, condicion)
+    factor_alt, pureza_pct = calcular_factor_altura(cota, condicion)
 
     pm25_ef = round(max(0.0, float(pm25_base)) * factor_alt, 1)
     pm10_ef = round(max(0.0, float(pm10_base)) * factor_alt, 1)
@@ -162,8 +139,6 @@ def estimar_exposicion(
     vol_m3 = round((ve_l_min / 1000.0) * dur, 2)
     pm25_ug = round(pm25_ef * vol_m3, 1)
     pm10_ug = round(pm10_ef * vol_m3, 1)
-
-    equiv_cig = round(pm25_ug / (CIG_PM25_DIA * VOLUMEN_DIA_M3), 2)
 
     return ResultadoExposicion(
         actividad=act,
@@ -173,15 +148,10 @@ def estimar_exposicion(
         altitud_m=cota,
         altitud_es_defecto=alt_defecto,
         ve_l_min=ve_l_min,
-        volumen_aire_m3=vol_m3,
-        factor_altura=factor_alt,
         pureza_relativa_pct=pureza_pct,
         pm25_base=float(pm25_base),
         pm10_base=float(pm10_base),
         pm25_efectivo=pm25_ef,
-        pm10_efectivo=pm10_ef,
         pm25_inhalado_ug=pm25_ug,
         pm10_inhalado_ug=pm10_ug,
-        equiv_cigarrillos_actividad=equiv_cig,
-        explicacion_altura=exp_alt,
     )

@@ -1,14 +1,11 @@
-"""Las equivalencias con cigarrillos son orientativas, no una medida médica."""
+"""Nombres de las condiciones GEC en lenguaje diario, consejos y equivalencia en cigarrillos."""
 from __future__ import annotations
 
-CIG_PM25_DIA = 38.0
-FACTOR_TROTE = 3.2
-
+CIG_PM25_DIA = 22.0
 NOTA_EQUIVALENCIA = (
-    "Las equivalencias con cigarrillos son orientativas: comparan la masa de partículas finas (MP2,5) "
-    "respiradas en una jornada habitual (combinando tiempo bajo techo y al aire libre, usando ~38 µg/m³ "
-    "en 24 h como referencia por cigarrillo) y asumen ~3,2 veces más ventilación al trotar. "
-    "No equivalen químicamente al humo de tabaco ni miden el efecto médico real."
+    "Según Berkeley Earth (2015), respirar durante un día aire con 22 µg/m³ de MP2,5 equivale en riesgo de muerte "
+    "prematura a fumar un cigarrillo; la cifra sale de comparar las muertes atribuidas a la contaminación en China "
+    "con las atribuidas al tabaco en Estados Unidos."
 )
 
 NOMBRES = {
@@ -50,19 +47,11 @@ CONSEJOS = {
 }
 
 
-def consejo(cond: str):
-    return CONSEJOS[cond]
-
-
 def cigarrillos_dia(pm25: float) -> float:
     return max(pm25, 0.0) / CIG_PM25_DIA
 
 
-def cigarrillos_trote(pm25: float, horas: float = 1.0) -> float:
-    return cigarrillos_dia(pm25) * horas * FACTOR_TROTE / 24.0
-
-
-def _cig(n: float) -> str:
+def cigarrillos_texto(n: float) -> str:
     if n < 0.15:
         return "una fracción mínima de un cigarrillo"
     if n < 0.35:
@@ -77,40 +66,34 @@ def _cig(n: float) -> str:
     return f"{m:g}".replace(".", ",") + " cigarrillos"
 
 
-def equivalencia_dia(pm25: float) -> str:
-    cigs = cigarrillos_dia(pm25)
-    if cigs < 0.45:
-        return "Carga de partículas muy baja durante el día (menos de medio cigarrillo en masa de MP2,5)."
-    return f"Respirar este aire durante el día equivale en partículas finas a {_cig(cigs)}."
-
-
-def equivalencia_trote(pm25: float, horas: float = 1.0) -> str:
-    cigs = cigarrillos_trote(pm25, horas)
-    if cigs < 0.15:
-        return (
-            "Una hora de trote hoy aporta una carga muy baja de partículas "
-            "(una fracción menor de 1 cigarrillo en masa de MP2,5)."
-        )
-    return (
-        f"Una hora de trote respirando este aire equivale en partículas finas a {_cig(cigs)} "
-        f"(al correr respiras unas {FACTOR_TROTE:g} veces más aire que en reposo)."
-    )
-
-
 def cig_corto(pm25: float) -> str:
     cigs = cigarrillos_dia(pm25)
     if cigs < 0.45:
-        return "< ½ cigarrillo/día"
-    return f"≈ {_cig(cigs)}/día"
+        return "< ½ cigarrillo al día"
+    return f"≈ {cigarrillos_texto(cigs)} al día"
 
 
-def resumen_estacion(cond: str, pm25: float):
-    dep, ven, mas = DEPORTE[cond], VENTANAS[cond], MASCARILLA[cond]
-    return [
-        ("Aire hoy", NOMBRES[cond], f"Nivel oficial: {cond}"),
-        ("Jornada habitual", cig_corto(pm25), "Comparación orientativa en masa de MP2,5."),
-        ("Trote de 1 hora", "≈ " + _cig(cigarrillos_trote(pm25)), "Al correr respiras más aire."),
-        ("Salir a trotar", dep[0], dep[1]),
-        ("Ventanas", ven[0], ven[1]),
-        ("Mascarilla", mas[0], mas[1]),
-    ]
+def consejo(cond: str):
+    return CONSEJOS[cond]
+
+
+def consejos_del_tiempo(tmax: float, tmin: float, prob_lluvia: float, lluvia_mm: float, viento_kmh: float,
+                        o3: float | None, guia_o3: float) -> list[str]:
+    out = []
+    if tmax >= 30:
+        out.append(f"Calor: hasta {tmax:.0f} °C. Evita el sol directo entre 12:00 y 17:00 y toma agua seguido.")
+    elif tmax >= 26:
+        out.append(f"Día cálido ({tmax:.0f} °C): si haces deporte, mejor temprano o al atardecer.")
+    if tmin <= 3:
+        out.append(f"Mañana helada ({tmin:.0f} °C): abrígate y ojo con el hielo en calles y veredas.")
+    elif tmin <= 8:
+        out.append(f"Mañana fría ({tmin:.0f} °C): sal abrigado.")
+    if prob_lluvia >= 60 or lluvia_mm >= 2:
+        out.append(f"Lluvia probable ({prob_lluvia:.0f} %, {lluvia_mm:.1f} mm): lleva paraguas.")
+    elif prob_lluvia >= 30:
+        out.append(f"Podría llover ({prob_lluvia:.0f} %).")
+    if viento_kmh >= 40:
+        out.append(f"Viento fuerte (hasta {viento_kmh:.0f} km/h): cuidado con ramas y objetos sueltos.")
+    if o3 is not None and o3 >= guia_o3 * 0.8:
+        out.append("Ozono alto: sube por la tarde con el sol. Si vas a hacer ejercicio intenso, mejor antes de las 12:00.")
+    return out

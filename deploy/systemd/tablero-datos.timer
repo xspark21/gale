@@ -1,0 +1,12 @@
+[Unit]
+Description=tablero-clima: descarga de datos cada hora
+
+[Timer]
+OnCalendar=*-*-* *:15:00
+# turnos del pronóstico: TURNOS_CLIMA en scripts/datos.py
+OnCalendar=*-*-* 01,07,13,19:30:00 UTC
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

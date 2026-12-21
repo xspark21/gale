@@ -162,34 +162,11 @@ def comp_mascota_reactiva(
     return html.Div(
         className="us-gale-badge",
         title=tooltip,
-        style={
-            "display": "inline-flex",
-            "alignItems": "center",
-            "gap": "11px",
-            "padding": "5px 15px 5px 8px",
-            "borderRadius": "999px",
-            "border": "1px solid var(--border-strong, rgba(28, 34, 26, 0.22))",
-            "backgroundColor": "var(--surface, #ffffff)",
-        },
         children=[
             _svg_nube(cond, llueve=llueve, humedad=humedad, viento_ms=viento_ms, size=66),
-            html.Div(
-                style={"display": "flex", "flexDirection": "column", "gap": "2px", "lineHeight": "1.18"},
-                children=[
-                    html.Span(
-                        NOMBRE_MASCOTA,
-                        style={
-                            "fontSize": "12px",
-                            "fontWeight": "800",
-                            "letterSpacing": "0.04em",
-                            "textTransform": "uppercase",
-                        },
-                    ),
-                    html.Span(
-                        pal["etiqueta"],
-                        style={"fontSize": "13px", "fontWeight": "600", "color": pal["accent"]},
-                    ),
-                ],
-            ),
+            html.Div(className="us-gale-text", children=[
+                html.Span(NOMBRE_MASCOTA, className="us-gale-name"),
+                html.Span(pal["etiqueta"], className="us-gale-label", style={"color": f"var(--c-{cond.lower()})"}),
+            ]),
         ],
     )
