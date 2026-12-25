@@ -8,10 +8,12 @@ from dash import Input, Output, State, callback, clientside_callback, ctx, dcc, 
 
 from src.datos import series
 from src.dominio import clima_comunal, comuna, estacion, gases
-from src.dominio import interpretacion as interp
+from src.dominio.escalas import comparar
 from src.dominio.gec import condiciones_24h, ranking
+from src.dominio.lugares import PAIS
 from src.ui import estado as ui
 from src.ui.components import num, table
+from src.ui.escalas import leer, texto_epa, texto_oms
 from src.ui.ficha import CLASE_ESTADO, ESTADOS
 from src.ui.iconos import icono
 from src.ui.visor import agarre, registrar, visor
@@ -93,8 +95,9 @@ def seleccionar(region, punto, sel, mia):
     Input("mapa-sel", "data"),
     Input("data-key", "data"),
     State("comuna", "data"),
+    Input("escala", "data"),
 )
-def detalle(sel, _, mia):
+def detalle(sel, _, mia, escala=None):
     if not sel:
         return ""
     try:
@@ -104,9 +107,9 @@ def detalle(sel, _, mia):
         return html.P("No pudimos calcular esta comuna.", className="bl-note")
     propia = sel == mia
     return [
-        *ui.resumen_corto(e),
+        *ui.resumen_corto(e, escala),
         html.P(ui.fuente(e), className="lado-fuente"),
-        ui.proximos(e),
+        ui.proximos(e, escala),
         html.Div([
             html.Button([icono("pin"), "Es tu comuna" if propia else "Seguir esta comuna"], id="mapa-usar",
                         className="accion" + (" is-on" if propia else ""), n_clicks=0, type="button", disabled=propia),
@@ -130,25 +133,28 @@ def usar(n, sel):
     Output("mapa-estaciones", "children"),
     Input("mapa-region", "data"),
     Input("data-key", "data"),
+    Input("escala", "data"),
 )
-def estaciones(region, _):
+def estaciones(region, _, escala=None):
     red = estacion.red()
-    red = red[red["region"] == region] if region and not red.empty else red.iloc[0:0]
+    if region != PAIS:
+        red = red[red["region"] == region] if region and not red.empty else red.iloc[0:0]
     if red.empty:
         return "Estaciones", html.P("Esta región no tiene estaciones SINCA: el aire que ves es una estimación del "
                                     "modelo CAMS.", className="bl-note")
     cond = comuna.estaciones_region(region)
-    cond = cond.set_index("estacion")["cond"] if not cond.empty else pd.Series(dtype=object)
+    lecturas = {r.estacion: leer(r.cond, comparar(r.pm25_24, r.pm10_24, r.o3), escala)
+                for r in cond.itertuples() if isinstance(r.cond, str)}
     orden = {"sin datos": 0, "atrasada": 1, "al día": 2}
     red = red.assign(o=red["estado"].map(orden)).sort_values(["o", "estacion"])
     filas = []
     for r in red.itertuples():
-        c = cond.get(r.estacion)
+        lec = lecturas.get(r.estacion)
         filas.append(html.Button([
             html.Span(className=f"punto-tx is-{CLASE_ESTADO[r.estado]}", title=ESTADOS[r.estado]),
             html.Span([html.Span(r.estacion, className="fe-nombre"), html.Span(r.comuna, className="fe-comuna")],
                       className="fe-txt"),
-            html.Span([html.Span(className=f"punto-cond c-{c.lower()}"), interp.NOMBRES[c]] if isinstance(c, str)
+            html.Span([html.Span(className=f"punto-cond {lec.clase}"), lec.nombre] if lec
                       else "sin MP2,5", className="fe-cond"),
             html.Span(f"{estacion.a_local(r.ultimo):%H:%M}" if pd.notna(r.ultimo) else "sin datos", className="fe-hace",
                       title=f"Último dato {estacion.hace(estacion.a_local(r.ultimo))}" if pd.notna(r.ultimo) else None),
@@ -163,16 +169,17 @@ def estaciones(region, _):
     Input("data-key", "data"),
 )
 def tecnico(region, _):
-    df = series.current_data(region) if region in series.regiones() else None
+    df = comuna.mediciones(region) if region else None
     if df is None or df.empty:
         return ui.vacio_region()
     latest = series.latest_rows(df)
     tab = ranking(latest.drop(columns=["o3", "no2"]), condiciones_24h(df)).merge(
         gases.recientes(df)[["estacion", "o3", "no2"]], on="estacion")
-    filas = [[r["estacion"], f"{interp.NOMBRES[r['cond']]} ({r['cond']})", num(r["pm25_24"], 0), num(r["pm10_24"], 0),
-              num(r["o3"], 0), num(r["no2"], 0), num(r["temp"], 1)] for _, r in tab.iterrows()]
+    esc = [comparar(a, b, c) for a, b, c in zip(tab["pm25_24"], tab["pm10_24"], tab["o3"])]
+    filas = [[r["estacion"], r["cond"], texto_oms(x), texto_epa(x), num(r["pm25_24"], 0), num(r["pm10_24"], 0),
+              num(r["o3"], 0), num(r["no2"], 0), num(r["temp"], 1)] for (_, r), x in zip(tab.iterrows(), esc)]
     return [
-        html.P("Ordenadas por condición. MP en µg/m³ (promedio 24 h); O₃ y NO₂ en ppb (promedio 8 h); temperatura de "
+        html.P("Ordenadas por condición GEC (Chile). MP en µg/m³ (promedio 24 h); O₃ y NO₂ en ppb (promedio 8 h); temperatura de "
                "la última medición. Datos SINCA preliminares.", className="bl-note"),
-        table(["Estación", "Condición", "MP2,5", "MP10", "O₃", "NO₂", "Temp. °C"], filas),
+        table(["Estación", "Chile (GEC)", "OMS", "EE. UU. (EPA)", "MP2,5", "MP10", "O₃", "NO₂", "Temp. °C"], filas),
     ]

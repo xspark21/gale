@@ -1,4 +1,4 @@
-"""Escala GEC 2026: manda el peor de MP10 y MP2,5. El ICA de la EPA es solo referencia."""
+"""Escala GEC 2026: manda el peor de MP10 y MP2,5. La OMS y la EPA se comparan en escalas.py."""
 from __future__ import annotations
 
 import math

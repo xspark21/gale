@@ -6,7 +6,8 @@ comunas de Chile: muestra cómo están el aire y el clima, y qué conviene hacer
 ventilar la casa o usar mascarilla.
 
 El aire corresponde a la estación más cercana de la región, clasificada con la escala oficial de Gestión de Episodios
-Críticos (GEC). Donde no hay estación, como en Arica y Parinacota, se usa una estimación del modelo CAMS que aparece
+Críticos (GEC). Al lado se muestra el mismo aire frente a la guía de la Organización Mundial de la Salud y en el índice de
+la EPA de Estados Unidos, que son más exigentes que la escala chilena. Donde no hay estación, como en Arica y Parinacota, se usa una estimación del modelo CAMS que aparece
 siempre como «estimado», aunque cabe aclarar que es gruesa: en diciembre de 2026, frente a 85 estaciones, siguió bien la
 variación del ozono durante el día (r = 0,71), con unos 13 ppb de más, y acertó poco hora a hora en MP2,5
 (r = 0,25). Todavía no se ha probado con episodios de invierno. Los datos de SINCA son preliminares.
@@ -139,7 +140,8 @@ para ver cómo cambia.
 - Rutas, mapa base y búsqueda de lugares: © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright), con
   licencia ODbL.
 - División comunal: [Biblioteca del Congreso Nacional](https://www.bcn.cl/siit/mapas_vectoriales).
-- Guía de MP2,5 en 24 h: Organización Mundial de la Salud, *Global air quality guidelines* (2021).
+- Guías de MP2,5, MP10, ozono y NO₂: Organización Mundial de la Salud, *Global air quality guidelines* (2021).
+- Índice de calidad del aire de la EPA: [40 CFR 58, apéndice G](https://www.law.cornell.edu/cfr/text/40/appendix-G_to_part_58), con los cortes de 2024.
 - Equivalencia en cigarrillos: R. A. Muller y E. A. Muller, [*Air Pollution and Cigarette Equivalence*](https://berkeleyearth.org/air-pollution-and-cigarette-equivalence/),
   Berkeley Earth (2015), con base en R. A. Rohde y R. A. Muller, [*Air Pollution in China: Mapping of Concentrations
   and Sources*](https://doi.org/10.1371/journal.pone.0135749), PLOS ONE (2015).

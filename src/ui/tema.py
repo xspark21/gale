@@ -1,8 +1,6 @@
 """Colores de Plotly y de las condiciones GEC. Deben coincidir con la paleta de assets/css/00-tokens.css."""
 from __future__ import annotations
 
-from src.dominio.gec import CONDICIONES
-
 FUENTE = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif"
 
 PALETAS = {
@@ -16,10 +14,12 @@ PALETAS = {
 
 COLORES_CONDICION = {
     "light": {"Bueno": "#248a3d", "Regular": "#b28600", "Alerta": "#d9690a",
-              "Preemergencia": "#d70015", "Emergencia": "#8944ab"},
+              "Preemergencia": "#d70015", "Emergencia": "#8944ab", "Peligroso": "#7e0023"},
     "dark": {"Bueno": "#30d158", "Regular": "#ffd60a", "Alerta": "#ff9f0a",
-             "Preemergencia": "#ff453a", "Emergencia": "#bf5af2"},
+             "Preemergencia": "#ff453a", "Emergencia": "#bf5af2", "Peligroso": "#c2185b"},
 }
+# «Peligroso» solo existe en la escala de la EPA, que tiene seis niveles
+CLAVES_EPA = tuple(COLORES_CONDICION["light"])
 SIN_DATO = "#8e8e93"
 
 def nombre(tema: str | None) -> str:
@@ -36,7 +36,7 @@ def color_condicion(cond: str, tema: str | None = None) -> str:
 
 def css_condiciones() -> str:
     def variables(tema: str) -> str:
-        return "".join(f"--c-{c.lower()}:{color_condicion(c, tema)};" for c in CONDICIONES)
+        return "".join(f"--c-{c.lower()}:{color_condicion(c, tema)};" for c in CLAVES_EPA)
 
     return (f':root,[data-theme="light"]{{{variables("light")}}}'
             f':root[data-theme="dark"],[data-theme="dark"]{{{variables("dark")}}}')

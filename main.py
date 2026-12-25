@@ -8,8 +8,9 @@ configurar()
 from dash import Dash, Input, Output
 from flask import Response, abort
 
-from src.datos.geo import geojson_de, normalizar
+from src.datos.geo import geojson_de, geojson_pais, normalizar
 from src.dominio.clima_comunal import comunas_de
+from src.dominio.lugares import PAIS
 from src.paths import SECRET_KEY_FILE
 from src.ui.layout import INDEX_STRING, create_layout
 from src.ui.tema import css_condiciones
@@ -64,8 +65,9 @@ def poligonos(region: str) -> Response:
     claves = frozenset(comunas_de(region)["comuna"].map(normalizar))
     if not claves:
         abort(404)
+    cuerpo = geojson_pais() if region == PAIS else geojson_de(claves)
     # la URL lleva la versión del archivo: el navegador puede guardarla sin volver a preguntar
-    return Response(geojson_de(claves), mimetype="application/json",
+    return Response(cuerpo, mimetype="application/json",
                     headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 

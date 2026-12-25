@@ -318,6 +318,19 @@ body.con-visor-lleno { overflow: hidden; }
   font-size: .8125rem;
 }
 .visor-ley:empty { display: none; }
+.ley { position: relative; animation: aparecer .22s ease both; }
+.ley-titulo { padding-right: 28px; }
+.btn-ico.ley-cerrar { position: absolute; top: -5px; right: -6px; width: 28px; height: 28px; background: none; }
+.btn-ico.ley-cerrar:hover { background: var(--hover); }
+.ley-cerrar .ico { width: 14px; height: 14px; }
+.ley-abrir { display: none; align-items: center; vertical-align: top; gap: 6px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-weight: 600; cursor: pointer; }
+.ley-abrir .ico { width: 15px; height: 15px; }
+:root[data-sin-leyenda] .ley > * { display: none; }
+:root[data-sin-leyenda] .ley > .ley-abrir { display: inline-flex; }
+@keyframes aparecer { from { opacity: 0; transform: translateY(4px); } }
+
+/* foto del mapa anterior, que se desvanece sobre el nuevo */
+.fundido { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 1; transition: opacity ease; }
 .ley-titulo { margin-bottom: 6px; font-weight: 600; }
 .ley-barra { height: 8px; border-radius: 4px; }
 .ley-ticks { display: flex; justify-content: space-between; margin-top: 3px; font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -7,6 +7,7 @@ DATA = ROOT / "data"
 GEO = DATA / "geo"
 COMUNAS_CSV = GEO / "comunas_chile.csv"
 COMUNAS_GEOJSON = GEO / "comunas_chile.geojson"
+PAIS_GEOJSON = GEO / "comunas_chile_pais.geojson"
 COMUNAS_SHP_DIR = GEO / "comunas"
 
 CATALOGO = DATA / "catalogo"

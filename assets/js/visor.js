@@ -197,6 +197,8 @@
     if (gd._galeEv !== gd._ev) {
       gd._galeEv = gd._ev;
       gd.on("plotly_click", function (d) {
+        // a escala país todo clic cae cerca de una estación: ahí siempre entra a la comuna
+        if (gd.layout.uirevision === "chile") return;
         var p = d.points && d.points[0];
         if (p && p.data && p.data.meta === "est" && typeof p.customdata === "string") {
           gd._galeEstacion = Date.now();
@@ -205,11 +207,100 @@
       });
       gd.on("plotly_hover", function (d) { gd._galeHover = d.points && d.points[0]; });
       gd.on("plotly_unhover", function () { gd._galeHover = null; });
-      gd.on("plotly_afterplot", function () { enlazarMapa(v, gd); mantenerCamara(v, gd); encuadrar(v, gd); contorno(v); viento(gd); });
+      gd.on("plotly_afterplot", function () { fundir(gd); enlazarMapa(v, gd); mantenerCamara(v, gd); encuadrar(v, gd); contorno(v); viento(gd); });
     }
     silenciarCamara(gd);
     enlazarMapa(v, gd);
   }
+
+  /* Plotly cambia todos los colores de golpe: una foto del mapa anterior queda encima y se desvanece */
+  var FUNDIDO_MS = 320, ESPERA_MS = 2500;
+
+  function quitarFoto(gd, ms) {
+    var f = gd._galeFoto;
+    if (!f) return;
+    var estelas = gd.querySelector("canvas.viento");
+    if (estelas) estelas.style.visibility = "";
+    gd._galeFoto = null;
+    clearTimeout(f.plazo);
+    if (!ms) { f.el.remove(); return; }
+    f.el.style.opacity = "0";
+    setTimeout(function () { f.el.remove(); }, ms + 60);
+  }
+
+  function fotografiar(v) {
+    var gd = grafico(v), m = mapaDe(gd);
+    if (!m || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // el lienzo de WebGL solo se puede copiar en el mismo cuadro en que se dibuja
+    m.once("render", function () {
+      quitarFoto(gd, 0);
+      var origen = m.getCanvas(), el = document.createElement("canvas");
+      el.width = origen.width;
+      el.height = origen.height;
+      el.className = "fundido";
+      el.style.transitionDuration = FUNDIDO_MS + "ms";
+      var c = el.getContext("2d"), estelas = v.querySelector("canvas.viento");
+      c.drawImage(origen, 0, 0);
+      if (estelas && estelas.width) c.drawImage(estelas, 0, 0, el.width, el.height);
+      m.getCanvasContainer().appendChild(el);
+      // Plotly avisa tarde que terminó: sin esto, el viento de la capa anterior queda sobre la nueva
+      if (estelas) estelas.style.visibility = "hidden";
+      gd._galeFoto = { el: el, plazo: setTimeout(function () { quitarFoto(gd, FUNDIDO_MS); }, ESPERA_MS) };
+      m.once("movestart", function (e) { if (e.originalEvent && !e.originalEvent.gale) quitarFoto(gd, 0); });
+    });
+    m.triggerRepaint();
+  }
+
+  function fundir(gd) {
+    var foto = gd._galeFoto, m = mapaDe(gd);
+    if (!foto || !m) return;
+    // «idle» espera además a que aparezcan los nombres; basta con que estén los colores
+    (function revisar() {
+      m.once("render", function () {
+        if (gd._galeFoto !== foto) return;
+        if (m.areTilesLoaded()) quitarFoto(gd, FUNDIDO_MS);
+        else { revisar(); m.triggerRepaint(); }
+      });
+    })();
+    m.triggerRepaint();
+  }
+
+  /* en captura: la foto se pide antes de que Dash reciba el clic */
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest(".visor .seg[data-capa]:not(.on), .escala-sel .seg:not(.on), #theme-toggle, [data-accion='region']");
+    var v = b && visorActual();
+    if (b && e.detail) b.blur();  // con el mouse, la próxima tecla dibujaría el anillo de foco
+    if (!v || prefijo(v) === null) return;
+    var capa = v.querySelector(".seg[data-capa].on");
+    if (b.closest(".escala-sel") && (!capa || capa.getAttribute("data-capa") !== "gec")) return;
+    fotografiar(v);
+  }, true);
+
+  /* la región pedida y no la dibujada: el mapa puede ir atrasado */
+  function regionPedida(v) {
+    var nombre = v.querySelector(".menu-region summary > span:not(.ico)"), out = null;
+    v.querySelectorAll(".menu-region [data-region]").forEach(function (b) {
+      if (nombre && b.textContent === nombre.textContent) out = b.getAttribute("data-region");
+    });
+    return out;
+  }
+
+  function verPais(v) {
+    var destino = regionPedida(v) === "chile" ? v._galeRegion : "chile";
+    var b = destino && v.querySelector('[data-region="' + CSS.escape(destino) + '"]');
+    if (b) b.click();
+  }
+
+  var LEYENDA = "tc-leyenda";
+
+  function leyenda(oculta) {
+    document.documentElement.toggleAttribute("data-sin-leyenda", oculta);
+    try { localStorage.setItem(LEYENDA, oculta ? "no" : "si"); } catch (e) { /* sin almacenamiento */ }
+  }
+
+  function alternarLeyenda() { leyenda(!document.documentElement.hasAttribute("data-sin-leyenda")); }
+
+  try { if (localStorage.getItem(LEYENDA) === "no") leyenda(true); } catch (e) { /* sin almacenamiento */ }
 
   function viento(gd) {
     conGeometria(gd, function (geo) {
@@ -416,7 +507,11 @@
       case "seguir": seguir(a.getAttribute("data-comuna")); break;
       case "full": pantallaCompleta(v); break;
       case "atajos": alternarAtajos(); break;
+      case "leyenda": alternarLeyenda(); break;
+      case "pais": verPais(v); break;
       case "region":
+        var antes = regionPedida(v);
+        if (antes && antes !== "chile") v._galeRegion = antes;
         setProps(prefijo(v) + "-region", { data: a.getAttribute("data-region") });
         cerrarDetalles("details.menu[open]");
         break;
@@ -479,6 +574,13 @@
     } else if (k === "t") {
       var tec = document.querySelector('[data-atajo="t"]');
       if (tec) tec.click();
+    } else if (k === "e" && v) {
+      alternarLeyenda();
+    } else if (k === "n" && v) {
+      verPais(v);
+    } else if (k === "m") {
+      var otra = document.querySelector(".escala-sel .seg:not(.on)");
+      if (otra) otra.click();
     } else if (e.key === "?") {
       alternarAtajos();
     }

@@ -1,6 +1,8 @@
 """Nombres de las condiciones GEC en lenguaje diario, consejos y equivalencia en cigarrillos."""
 from __future__ import annotations
 
+from src.dominio.escalas import EPA_SENSIBLES, Escalas
+
 CIG_PM25_DIA = 22.0
 NOTA_EQUIVALENCIA = (
     "Según Berkeley Earth (2015), respirar durante un día aire con 22 µg/m³ de MP2,5 equivale en riesgo de muerte "
@@ -9,7 +11,7 @@ NOTA_EQUIVALENCIA = (
 )
 
 NOMBRES = {
-    "Bueno": "Aire limpio",
+    "Bueno": "Aire bueno",
     "Regular": "Aire cargado",
     "Alerta": "Aire malo",
     "Preemergencia": "Aire muy malo",
@@ -31,7 +33,7 @@ VENTANAS = {
     "Emergencia": ("Mantén cerrado", "Todo cerrado, y sin leña ni pellet. Sal solo por algo urgente."),
 }
 MASCARILLA = {
-    "Bueno": ("No hace falta", "Con aire limpio no necesitas mascarilla."),
+    "Bueno": ("No hace falta", "Con este aire no necesitas mascarilla."),
     "Regular": ("Opcional", "Si eres sensible (asma, alergias), puedes usarla en trayectos largos."),
     "Alerta": ("Si vas a estar afuera", "Usa una mascarilla N95 o FFP2 bien ajustada: las de tela o quirúrgicas frenan poco las partículas finas."),
     "Preemergencia": ("Úsala si sales", "Mascarilla N95 o FFP2 bien ajustada para las salidas necesarias."),
@@ -75,6 +77,38 @@ def cig_corto(pm25: float) -> str:
 
 def consejo(cond: str):
     return CONSEJOS[cond]
+
+
+def nivel_consejo(cond: str, esc: Escalas | None) -> str:
+    """La GEC no mira el ozono y su «Bueno» llega más alto que el de la EPA: ahí los consejos suben un nivel."""
+    return "Regular" if cond == "Bueno" and esc and esc.epa.nivel >= EPA_SENSIBLES else cond
+
+
+# qué consejos de los de arriba corresponden a cada nivel de la EPA
+CONSEJO_EPA = ("Bueno", "Bueno", "Regular", "Alerta", "Preemergencia", "Emergencia")
+_TITULAR_EPA = (
+    "Buen día para hacer lo de siempre.",
+    "Aire aceptable; ojo si eres muy sensible.",
+    "Dañino para grupos sensibles: baja el ritmo afuera.",
+    "Aire dañino: pasa menos tiempo afuera.",
+    "Aire muy dañino: sal solo si es necesario.",
+    "Aire peligroso: quédate dentro.",
+)
+
+
+def titular_epa(esc: Escalas) -> str:
+    if esc.epa.nivel == 1 and esc.oms.supera:
+        return "Aire aceptable, pero sobre la guía de la OMS."
+    return _TITULAR_EPA[esc.epa.nivel]
+
+
+def titular(cond: str, esc: Escalas | None) -> str:
+    if cond == "Bueno" and esc:
+        if esc.epa.nivel >= EPA_SENSIBLES:
+            return f"Sin episodio en Chile, pero «{esc.epa.categoria.lower()}» según la EPA."
+        if esc.oms.supera:
+            return "Sin episodio en Chile, pero sobre la guía de la OMS."
+    return consejo(cond)[0]
 
 
 def consejos_del_tiempo(tmax: float, tmin: float, prob_lluvia: float, lluvia_mm: float, viento_kmh: float,

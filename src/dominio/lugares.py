@@ -30,6 +30,7 @@ REGIONES_ORDEN = [
     ("loslagos", "Los Lagos"), ("aysen", "Aysén"), ("magallanes", "Magallanes y la Antártica Chilena"),
 ]
 NOMBRE_REGION = dict(REGIONES_ORDEN)
+PAIS = "chile"  # hace de región en el mapa
 
 
 def region_de(valor) -> str | None:

@@ -9,8 +9,9 @@ from src.datos import pronostico, series
 from src.datos.geo import comuna_en, comunas, haversine_km, normalizar
 from src.dominio import clima_comunal, gases
 from src.dominio.condicion import Dia, condicion_de_region
+from src.dominio.escalas import Escalas, comparar
 from src.dominio.gec import condiciones_24h
-from src.dominio.lugares import NOMBRE_REGION, REGIONES_ORDEN, region_de
+from src.dominio.lugares import NOMBRE_REGION, PAIS, REGIONES_ORDEN, region_de
 
 POR_DEFECTO = "Santiago"
 # más allá de esto la estación más cercana ya no describe bien el aire de la comuna
@@ -34,6 +35,13 @@ class Estado:
     @property
     def representativa(self) -> bool:
         return self.distancia_km is not None and self.distancia_km <= KM_REPRESENTATIVA
+
+    @property
+    def escalas(self) -> Escalas | None:
+        if self.dia:
+            return comparar(self.dia.pm25, self.dia.pm10, self.o3)
+        # sin el ozono del modelo: CAMS lo sobreestima (ver NOTA_MODELO_AIRE)
+        return comparar(self.estimado["pm25"], self.estimado["pm10"]) if self.estimado else None
 
 
 def opciones() -> list[dict]:
@@ -97,8 +105,15 @@ def estado(nombre: str | None) -> Estado | None:
                   clima_comunal.aire_24h(c.nombre))
 
 
+def mediciones(region: str) -> pd.DataFrame:
+    """Observaciones de una región o de todo el país; vacío si no hay estaciones."""
+    if region == PAIS:
+        return series.observaciones()
+    return series.current_data(region) if region in series.regiones() else pd.DataFrame()
+
+
 def estaciones_region(region: str) -> pd.DataFrame:
-    df = series.current_data(region) if region in series.regiones() else pd.DataFrame()
+    df = mediciones(region)
     if df.empty:
         return pd.DataFrame()
     c24 = condiciones_24h(df)[["pm10", "pm25", "n_horas", "cond", "det"]].rename(

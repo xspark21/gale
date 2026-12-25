@@ -7,8 +7,10 @@ pytest.importorskip("dash")
 import main  # noqa: E402,F401  registra las páginas
 from pages import bitacora as pagina_bitacora  # noqa: E402
 from pages import inicio, mapa  # noqa: E402
+from src.datos.geo import normalizar  # noqa: E402
 from src.dominio import comuna  # noqa: E402
 from src.dominio.exposicion import estimar_exposicion  # noqa: E402
+from src.dominio.lugares import PAIS  # noqa: E402
 from src.ui import bitacora as ui_bitacora  # noqa: E402
 from src.ui import estado, layout, mapas  # noqa: E402
 from src.ui.components import opciones_comuna  # noqa: E402
@@ -53,6 +55,55 @@ def test_inicio_con_aire_y_pronostico(con_datos, con_pronostico):
     assert "Entrenar afuera" in texto and "Lluvia hoy" in texto and "10 %" in texto
     assert "MP2,5" in texto and "µg/m³" in texto
     assert _textos(dias) and "Consejos de hoy" in _textos(consejos)
+
+
+def test_el_aire_se_muestra_en_las_tres_escalas(con_datos, con_pronostico):
+    # Parque O'Higgins: 30 µg/m³ de MP2,5, el doble de la guía OMS y aun así «Bueno» en la GEC
+    for nodo in (inicio.actualizar("Santiago", "k")[2], mapa.detalle("Santiago", "k", None), banco(RM),
+                 ficha_estacion("Parque O'Higgins"), mapa.tecnico(RM, "k")):
+        texto = _textos(nodo)
+        assert "2,0 veces la guía" in texto and "Moderado · ICA" in texto
+    assert "sobre la guía de la OMS" in _textos(inicio.actualizar("Santiago", "k")[2])
+
+
+def test_el_boton_mundo_cambia_nombre_color_y_mapa(con_datos, con_pronostico):
+    def clases(nodo):
+        return " ".join(getattr(n, "className", "") or "" for n in _nodos(nodo))
+
+    chile, mundo = (inicio.actualizar("Santiago", "k", e)[2] for e in ("chile", "mundo"))
+    assert "bl-hero c-bueno" in clases(chile) and "Aire bueno" in _textos(chile)
+    assert "bl-hero c-regular" in clases(mundo) and "Aire aceptable, pero sobre la guía" in _textos(mundo)
+    assert "Moderado (ICA" in _textos(mapa.detalle("Santiago", "k", None, "mundo"))
+    assert "Moderado" in _textos(mapa.estaciones(RM, "k", "mundo")[1])
+
+    def niveles(escala):
+        fig, leyenda = mapa.dibujar(RM, "gec", "light", "k", escala)
+        relleno = [t for t in fig.data if t.type == "choroplethmap"][-1]
+        return dict(zip(relleno.locations, relleno.z)), relleno.zmax, _textos(leyenda)
+
+    z, tope, _ = niveles("chile")
+    assert z["santiago"] == 0 and tope == 4.5
+    z, tope, texto = niveles("mundo")
+    assert z["santiago"] == 1 and tope == 5.5 and "Peligroso" in texto and "IQAir" in texto
+    # una región sin estaciones también se pinta con el índice de la EPA
+    assert mapa.dibujar("Arica y Parinacota", "gec", "light", "k", "mundo")[0].data
+
+
+def test_la_vista_de_todo_chile(con_datos, con_pronostico):
+    for capa in ("temp", "gec", "o3", "est"):
+        fig, _ = mapa.dibujar(PAIS, capa, "light", "k")
+        coropletas = [t for t in fig.data if t.type == "choroplethmap"]
+        assert all(t.geojson.startswith("/geo/chile.json?v=") for t in coropletas)
+        estaciones = {e for t in fig.data if t.type == "scattermap" for e in (t.customdata if t.customdata is not None else ())}
+        assert {"Las Condes", "Viña del Mar"} <= estaciones
+    claves = {t.to_plotly_json()["props"]["data-tip"] for t in banco(PAIS)}
+    assert {"co:arica", "co:las condes", "st:Viña del Mar"} <= claves
+    assert "Viña del Mar" in _textos(mapa.estaciones(PAIS, "k")[1])
+    assert "Viña del Mar" in _textos(mapa.tecnico(PAIS, "k"))
+
+    ids = {f["id"] for f in main.server.test_client().get("/geo/chile.json").get_json()["features"]}
+    con_region = {c["comuna"] for c in comuna.opciones()}
+    assert {normalizar(c) for c in con_region} <= ids
 
 
 def test_inicio_avisa_si_la_estacion_esta_lejos(con_datos, con_pronostico):
@@ -223,7 +274,7 @@ def test_estimacion_avisa_si_la_fecha_es_pasada():
     hoy = ui_bitacora.hoy_local().isoformat()
     assert "fecha pasada" not in _textos(ui_bitacora.estimacion(exp, aire, hoy))
     texto = _textos(ui_bitacora.estimacion(exp, aire, "2020-01-01"))
-    assert "fecha pasada" in texto and "por la altura" in texto and "Aire limpio" in texto
+    assert "fecha pasada" in texto and "por la altura" in texto and "Aire bueno" in texto
 
 
 def test_las_figuras_del_mapa_piden_los_poligonos_por_url(con_datos, con_pronostico):

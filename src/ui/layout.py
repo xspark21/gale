@@ -42,12 +42,22 @@ def navbar() -> html.Header:
         ]),
         html.Div(className="nav-right", children=[
             _aviso_simulacion(),
+            selector_escala(),
             boton("teclado", "Atajos de teclado (?)", "nav-ico", **{"data-accion": "atajos"}),
             html.Button([icono("luna", "si-claro"), icono("sol", "si-oscuro")], id="theme-toggle",
                         className="btn-ico nav-ico", n_clicks=0, type="button", title="Cambiar a modo oscuro",
                         **{"aria-label": "Cambiar entre modo claro y oscuro"}),
         ]),
     ])
+
+
+def selector_escala() -> html.Div:
+    return html.Div([
+        html.Button("Chile", id="escala-chile", className="seg on", n_clicks=0, type="button",
+                    title="Escala oficial chilena GEC (M para cambiar)"),
+        html.Button("Mundo", id="escala-mundo", className="seg", n_clicks=0, type="button",
+                    title="Índice de la EPA de EE. UU., el que usa IQAir (M para cambiar)"),
+    ], className="seg-group escala-sel", role="group", **{"aria-label": "Escala para mostrar el aire"})
 
 
 def _aviso_simulacion() -> html.Div | None:
@@ -84,6 +94,7 @@ def create_layout() -> html.Div:
         dcc.Store(id="data-key", storage_type="memory", data=data_key()),
         dcc.Store(id="theme", storage_type="memory"),
         dcc.Store(id="comuna", storage_type="local", data=comuna.POR_DEFECTO),
+        dcc.Store(id="escala", storage_type="local", data="chile"),
         dcc.Store(id="region", storage_type="memory"),
         dcc.Store(id="regiones-comuna", storage_type="memory", data=regiones_por_comuna()),
         navbar(),
@@ -101,8 +112,11 @@ ATAJOS = {
         ("/", "Buscar una comuna"),
         ("L", "Ir a mi ubicación"),
         ("R", "Cambiar de región en el mapa"),
+        ("N", "Ver todo Chile o volver a la región"),
+        ("E", "Esconder o mostrar la leyenda del mapa"),
         ("C", "Volver a la comuna en el mapa"),
         ("V", "Detener o mover el viento en la capa de temperatura"),
+        ("M", "Ver el aire en la escala chilena o en la mundial"),
         ("T", "Datos técnicos de la comuna"),
         ("Shift", "Ver las cifras mientras lo mantienes"),
         ("D", "Dejar las cifras siempre visibles"),
@@ -149,6 +163,32 @@ clientside_callback(
     Output("theme", "data"),
     Output("theme-toggle", "title"),
     Input("theme-toggle", "n_clicks"),
+)
+
+
+clientside_callback(
+    """
+    function(a, b, actual) {
+        var t = (window.dash_clientside.callback_context.triggered[0] || {}).prop_id || '';
+        if (!a && !b) return window.dash_clientside.no_update;
+        var r = t.indexOf('mundo') > 0 ? 'mundo' : 'chile';
+        return r === actual ? window.dash_clientside.no_update : r;
+    }
+    """,
+    Output("escala", "data"),
+    Input("escala-chile", "n_clicks"),
+    Input("escala-mundo", "n_clicks"),
+    State("escala", "data"),
+    prevent_initial_call=True,
+)
+
+clientside_callback(
+    "function(e) { var m = e === 'mundo'; return ['seg' + (m ? '' : ' on'), 'seg' + (m ? ' on' : ''), String(!m), String(m)]; }",
+    Output("escala-chile", "className"),
+    Output("escala-mundo", "className"),
+    Output("escala-chile", "aria-pressed"),
+    Output("escala-mundo", "aria-pressed"),
+    Input("escala", "data"),
 )
 
 

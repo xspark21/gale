@@ -3,6 +3,7 @@ from __future__ import annotations
 from dash import ALL, ClientsideFunction, Input, Output, State, callback, clientside_callback, ctx, dcc, html, no_update
 
 from src.dominio import comuna
+from src.dominio.lugares import PAIS
 from src.ui.components import GRAPH_CONFIG
 from src.ui.ficha import ficha_estacion
 from src.ui.iconos import boton, icono
@@ -20,7 +21,7 @@ def boton_lado() -> html.Button:
 
 
 def visor(p: str, ayuda: str) -> html.Div:
-    regiones = comuna.regiones_mapa()
+    regiones = [(PAIS, "Todo Chile"), *comuna.regiones_mapa()]
     return html.Div(id=f"{p}-visor", className="visor", **{"data-visor": p}, children=[
         dcc.Store(id=f"{p}-capa", data="temp"),
         dcc.Store(id=f"{p}-region"),
@@ -43,6 +44,7 @@ def visor(p: str, ayuda: str) -> html.Div:
         html.Div([
             boton_lado(),
             boton("maximizar", "Pantalla completa (F)", "visor-full", **{"data-accion": "full"}),
+            boton("chile", "Ver todo Chile o volver a la región (N)", "ver-pais", **{"data-accion": "pais"}),
             boton("centrar", "Volver a la comuna (C)", **{"data-accion": "centrar-sel"}),
             boton("teclado", "Atajos de teclado (?)", **{"data-accion": "atajos"}),
         ], className="visor-ctrl"),
@@ -72,9 +74,13 @@ def registrar(p: str, seleccion: Input, referencia: State):
         Input(f"{p}-capa", "data"),
         Input("theme", "data"),
         Input("data-key", "data"),
+        Input("escala", "data"),
     )
-    def dibujar(region, capa, theme, _):
-        return de_capa(region, capa, theme)
+    def dibujar(region, capa, theme, _, escala=None):
+        # solo la capa «Aire» usa la escala: redibujar las demás sería un parpadeo sin cambio
+        if escala and capa != "gec" and ctx.triggered_id == "escala":
+            return no_update, no_update
+        return de_capa(region, capa, theme, escala)
 
     clientside_callback(
         ClientsideFunction("gale", "resaltar"),
@@ -90,20 +96,23 @@ def registrar(p: str, seleccion: Input, referencia: State):
         State(f"{p}-regiones", "data"),
     )
 
-    @callback(Output(f"{p}-tarjetas", "children"), Input(f"{p}-region", "data"), Input("data-key", "data"))
-    def tarjetas(region, _):
-        return banco(region)
+    @callback(Output(f"{p}-tarjetas", "children"), Input(f"{p}-region", "data"), Input("data-key", "data"),
+              Input("escala", "data"))
+    def tarjetas(region, _, escala=None):
+        return banco(region, escala)
 
     @callback(
         Output(f"{p}-ficha", "children"),
         Output(f"{p}-ficha", "hidden"),
         Input(f"{p}-estacion", "data"),
         referencia,
+        Input("escala", "data"),
         prevent_initial_call=True,
     )
-    def ficha(pedido, ref):
-        if not pedido or ctx.triggered_id != f"{p}-estacion":
+    def ficha(pedido, ref, escala=None):
+        if not pedido or ctx.triggered_id not in (f"{p}-estacion", "escala"):
             return no_update, no_update
-        return ficha_estacion(pedido["nombre"], ref), False
+        cambio = ctx.triggered_id == "escala"  # la ficha pudo cerrarse: no reabrirla
+        return ficha_estacion(pedido["nombre"], ref, escala), no_update if cambio else False
 
     return {"elegir_capa": elegir_capa, "dibujar": dibujar, "tarjetas": tarjetas, "ficha": ficha}

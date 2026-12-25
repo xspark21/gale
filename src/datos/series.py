@@ -8,7 +8,7 @@ import pandas as pd
 
 from src.datos import observaciones as obs_db
 from src.datos.geo import normalizar
-from src.dominio.aqi import pm25_to_aqi
+from src.dominio.escalas import ica_epa
 from src.dominio.stats import dew_point
 
 log = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ def _normalizar(raw: pd.DataFrame) -> pd.DataFrame:
         "o3": raw["o3"].clip(lower=0), "no2": raw["no2"].clip(lower=0),
     })
     df["rocio"] = dew_point(df["temp"], df["humedad"])
-    df["aqi"] = df["pm25"].map(lambda v: pm25_to_aqi(v) if pd.notna(v) else np.nan)
+    df["aqi"] = df["pm25"].map(lambda v: ica_epa(v, "pm25")[0] if pd.notna(v) else np.nan)
     return df.reset_index(drop=True)
 
 

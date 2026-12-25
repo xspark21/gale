@@ -9,7 +9,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from src.paths import COMUNAS_CSV, COMUNAS_GEOJSON
+from src.paths import COMUNAS_CSV, COMUNAS_GEOJSON, PAIS_GEOJSON
 
 
 def normalizar(texto) -> str:
@@ -51,9 +51,19 @@ def _poligonos() -> dict[str, dict]:
     return {normalizar(f["properties"]["Comuna"]): f["geometry"] for f in features}
 
 
+@lru_cache(maxsize=2)
+def version_poligonos(pais: bool = False) -> str:
+    archivo = PAIS_GEOJSON if pais else COMUNAS_GEOJSON
+    return hashlib.sha256(archivo.read_bytes()).hexdigest()[:10] if archivo.exists() else "0"
+
+
 @lru_cache(maxsize=1)
-def version_poligonos() -> str:
-    return hashlib.sha256(COMUNAS_GEOJSON.read_bytes()).hexdigest()[:10] if COMUNAS_GEOJSON.exists() else "0"
+def geojson_pais() -> str:
+    """Todo Chile con los bordes más gruesos: el detalle de las regiones pesaría 7 MB."""
+    features = json.loads(PAIS_GEOJSON.read_text(encoding="utf-8"))["features"]
+    return json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "id": normalizar(f["properties"]["Comuna"]), "properties": {}, "geometry": f["geometry"]}
+        for f in features]}, separators=(",", ":"))
 
 
 @lru_cache(maxsize=32)

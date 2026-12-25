@@ -12,7 +12,7 @@ _PALETA_NUBE = {
         "bottom": "#e4ede7",
         "stroke": "#2d4c3e",
         "accent": "#2e9e5b",
-        "etiqueta": "Aire limpio",
+        "etiqueta": "Aire bueno",
     },
     "Regular": {
         "top": "#fcfbf6",

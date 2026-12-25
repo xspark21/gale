@@ -51,7 +51,7 @@ def aire_stats(series: pd.DataFrame, alert_aqi: int) -> html.Div:
     ]
     s = summarize(series["aqi"])
     over = int((series["aqi"].iloc[-24:] > alert_aqi).sum())
-    rows = [[label_unit("ICA", ""), num(s["actual"], 0), "\u2014", "\u2014", num(s["min"], 0), num(s["max"], 0),
+    rows = [[label_unit("ICA", "horario"), num(s["actual"], 0), "\u2014", "\u2014", num(s["min"], 0), num(s["max"], 0),
              num(s["mean"], 0), num(s["median"], 0), num(s["p95"], 0), str(over)]]
     for key, (name, guide, unit, d) in POLLUTANTS.items():
         if series[key].isna().all():
@@ -97,7 +97,7 @@ def _row_title(fig: go.Figure, i: int, text: str, T: dict) -> None:
 def aire_series(df: pd.DataFrame, station: str, theme: str) -> go.Figure:
     T = tema.paleta(theme)
     st = df[df["estacion"] == station]
-    spec = [("aqi", "ICA", [50, 100])] + [
+    spec = [("aqi", "ICA horario (EPA)", [50, 100])] + [
         (k, f"{n} ({u})", [g]) for k, (n, g, u, _) in POLLUTANTS.items()
         if st[k].notna().any()
     ]

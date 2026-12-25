@@ -3,6 +3,7 @@
 .c-alerta { --cond: var(--c-alerta); }
 .c-preemergencia { --cond: var(--c-preemergencia); }
 .c-emergencia { --cond: var(--c-emergencia); }
+.c-peligroso { --cond: var(--c-peligroso); }
 
 .bl-vigencia:empty { display: none; }
 .bl-vigencia { display: flex; flex-direction: column; gap: var(--s2); }
@@ -156,3 +157,18 @@
 .hero-mascota .us-gale-text { display: none; }
 .hero-mascota svg { width: 56px; height: auto; }
 .pista-shift { margin: var(--s3) 0 0; }
+
+.escalas { display: grid; gap: 4px; margin: var(--s3) 0 0; padding: 0; list-style: none; font-size: .8125rem; line-height: 1.35; }
+.escalas li { display: grid; grid-template-columns: 52px 9px minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.esc-k { color: var(--muted); }
+.esc-v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.escalas .is-sobre { background: var(--fg); }
+.escalas .is-dentro { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+#tip-float .escalas, .visor-ficha .escalas { margin-top: 6px; }
+
+/* al cambiar de comuna o de escala el texto nuevo entra con un fundido corto y los colores se mezclan */
+#inicio-hero, #inicio-mosaico, #inicio-dias, #inicio-consejos, #mapa-detalle, #mapa-estaciones { transition: opacity .2s ease; }
+:is(#inicio-hero, #inicio-mosaico, #inicio-dias, #inicio-consejos, #mapa-detalle, #mapa-estaciones)[data-dash-is-loading="true"] { opacity: .5; }
+.bl-scale li { transition: background-color .3s ease, flex-basis .3s ease; }
+.punto-cond, .bl-hero .bl-kicker::before, .dia-aire { transition: background-color .3s ease; }
+.tile .ico { transition: background-color .3s ease; }

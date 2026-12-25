@@ -9,6 +9,7 @@ from src.dominio import comuna
 from src.ui import estado as ui
 from src.ui.boletin import comp_error
 from src.ui.components import ETIQUETAS_DROPDOWN, opciones_comuna
+from src.ui.escalas import leer
 from src.ui.iconos import boton, icono
 from src.ui.mascota import comp_mascota_reactiva
 from src.ui.visor import agarre, registrar, visor
@@ -159,8 +160,9 @@ def guardar_comuna(elegida, guardada):
     Output("inicio-consejos", "children"),
     Input("comuna", "data"),
     Input("data-key", "data"),
+    Input("escala", "data"),
 )
-def actualizar(nombre, _):
+def actualizar(nombre, _, escala=None):
     vacio = ("", "", "", "", "")
     try:
         e = comuna.estado(nombre)
@@ -169,11 +171,13 @@ def actualizar(nombre, _):
         return "", "", comp_error("No pudimos calcular el aire y el clima de esta comuna."), *vacio[2:]
     if e is None:
         return "", "", comp_error("No encontramos esa comuna."), *vacio[2:]
-    cond = ui.condicion(e) or "Regular"
+    cond = ui.condicion(e)
+    cond = leer(cond, e.escalas, escala).consejo if cond else "Regular"
     lluvia = (not e.dias.empty) and e.dias.iloc[0]["prob_lluvia"] >= 60
     mascota = comp_mascota_reactiva(cond, llueve=lluvia, humedad=(e.ahora or {}).get("RH", 50),
                                     viento_ms=(e.ahora or {}).get("ws", 0) / 3.6)
-    return ui.fuente(e), ui.avisos(e), ui.hero(e, mascota), ui.mosaico(e), ui.proximos(e), ui.que_hacer(e)
+    return (ui.fuente(e), ui.avisos(e, escala), ui.hero(e, mascota, escala), ui.mosaico(e, escala),
+            ui.proximos(e, escala), ui.que_hacer(e, escala))
 
 
 @callback(

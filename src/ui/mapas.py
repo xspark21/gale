@@ -8,17 +8,21 @@ from dash import get_relative_path, html
 from src.datos import series
 from src.datos.geo import encuadre, main_body, normalizar, version_poligonos
 from src.datos.viento import vectores
-from src.dominio import clima_comunal, estacion, gases, gec
+from src.dominio import clima_comunal, comuna, estacion, gases, gec
 from src.dominio import interpretacion as interp
-from src.dominio.lugares import region_de
+from src.dominio.escalas import EPA_CATEGORIAS, comparar
+from src.dominio.lugares import PAIS, region_de
 from src.ui import tema
-from src.ui.tema import FUENTE
+from src.ui.escalas import MUNDO
+from src.ui.iconos import icono
+from src.ui.tema import CLAVES_EPA, FUENTE
 
 ESCALA_TEMPERATURA = [
     [0.00, "#102a83"], [0.15, "#1f6feb"], [0.30, "#38bdf8"], [0.45, "#34d399"],
     [0.60, "#a3e635"], [0.75, "#f59e0b"], [0.90, "#ea580c"], [1.00, "#dc2626"],
 ]
 RANGO_T = (0, 35)
+CHILE_CONTINENTAL = [-75.8, -56.0, -66.3, -17.4]  # sin las islas del Pacífico, que dejarían el país diminuto
 ESCALA_OZONO = [[0.0, "#e0f2fe"], [0.35, "#7dd3fc"], [0.6, "#a78bfa"], [0.8, "#7c3aed"], [1.0, "#4c1d95"]]
 TRANSPARENTE = [[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]]
 # capas de los dos estilos de CARTO: el color va debajo de las calles; los límites, encima, porque suelen ir por avenidas
@@ -75,17 +79,17 @@ def mapa_temperatura(comunas: pd.DataFrame, latest: pd.DataFrame, geometria: str
 
 
 def mapa_gec(comunas: pd.DataFrame, latest: pd.DataFrame, cond24: pd.DataFrame, estimadas: pd.DataFrame,
-             geometria: str, nombre_tema: str | None) -> go.Figure:
+             geometria: str, nombre_tema: str | None, claves: tuple[str, ...] = gec.CONDICIONES) -> go.Figure:
     p = tema.paleta(nombre_tema)
     fig = go.Figure()
-    n = len(gec.CONDICIONES)
-    escala = [[s, tema.color_condicion(c, nombre_tema)] for i, c in enumerate(gec.CONDICIONES) for s in (i / n, (i + 1) / n)]
+    n = len(claves)
+    escala = [[s, tema.color_condicion(c, nombre_tema)] for i, c in enumerate(claves) for s in (i / n, (i + 1) / n)]
     niveles = {"zmin": -0.5, "zmax": n - 0.5, "colorscale": escala}
     if not comunas.empty:
         fig.add_trace(_limites(comunas, geometria, p))
     est = estimadas.dropna(subset=["est_cond"]) if not estimadas.empty else estimadas
     if not est.empty:
-        fig.add_trace(_relleno(est["comuna"].map(normalizar), est["est_cond"].map(gec.CONDICIONES.index), geometria,
+        fig.add_trace(_relleno(est["comuna"].map(normalizar), est["est_cond"].map(claves.index), geometria,
                                p["estimado"], **niveles))
     st = latest.dropna(subset=["lat", "lon"]) if not latest.empty else latest
     st = st[st["estacion"].isin(cond24.index)] if not st.empty else st
@@ -248,12 +252,34 @@ def _puntos(items: list[tuple[str, str]], titulo: str) -> html.Div:
 
 
 def _leyenda(cuerpo, nota: str) -> html.Div:
-    return html.Div([cuerpo, html.Details([html.Summary("Cómo leer este mapa"), html.P(nota)], className="ley-nota")],
+    return html.Div([html.Button([icono("lista"), "Leyenda"], className="ley-abrir", type="button",
+                                 title="Mostrar la leyenda (E)", **{"data-accion": "leyenda"}),
+                     html.Button(icono("chevron"), className="btn-ico ley-cerrar", type="button",
+                                 title="Esconder la leyenda (E)",
+                                 **{"data-accion": "leyenda", "aria-label": "Esconder la leyenda"}),
+                     cuerpo, html.Details([html.Summary("Cómo leer este mapa"), html.P(nota)], className="ley-nota")],
                     className="ley")
 
 
 def leyenda_gec() -> html.Div:
-    return _puntos([(interp.NOMBRES[c], f"var(--c-{c.lower()})") for c in gec.CONDICIONES], "Calidad del aire · 24 h")
+    return _puntos([(interp.NOMBRES[c], f"var(--c-{c.lower()})") for c in gec.CONDICIONES], "Calidad del aire · escala chilena, 24 h")
+
+
+def leyenda_epa() -> html.Div:
+    return _puntos([(n, f"var(--c-{c.lower()})") for n, c in zip(EPA_CATEGORIAS, CLAVES_EPA)],
+                   "Calidad del aire · índice de EE. UU. (EPA)")
+
+
+def _en_epa(cond24: pd.DataFrame, estimadas: pd.DataFrame, o3: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
+    def niveles(*columnas) -> list[int]:
+        return [comparar(*v).epa.nivel for v in zip(*columnas)]
+
+    if not cond24.empty:
+        n = niveles(cond24["pm25"], cond24["pm10"], o3.reindex(cond24.index))
+        cond24 = cond24.assign(nivel=n, cond=[CLAVES_EPA[i] for i in n])
+    est = estimadas.dropna(subset=["est_cond"])
+    est = est.assign(est_cond=[CLAVES_EPA[i] for i in niveles(est["est_pm25"], est["est_pm10"])])
+    return cond24, est
 
 
 CAPAS = {"temp": "Temperatura", "gec": "Aire", "o3": "Ozono", "est": "Estaciones"}
@@ -262,7 +288,14 @@ NOTA_TEMP = ("Temperatura de ahora en cada comuna (pronóstico Open-Meteo en su 
 NOTA_GEC = (
     "Color sólido: comunas con estación SINCA, con su promedio de 24 h clasificado en la escala oficial GEC, tal como "
     "lo publica el Ministerio del Medio Ambiente (puntos: las estaciones). Color tenue: estimación del modelo CAMS "
-    "para las comunas sin estación; es una aproximación gruesa, no una medición."
+    "para las comunas sin estación; es una aproximación gruesa, no una medición. "
+    "Al pasar por una comuna se ve también cómo queda frente a la guía de la OMS y en la escala de la EPA de EE. UU."
+)
+NOTA_EPA = (
+    "Los mismos datos en el índice de la EPA de Estados Unidos (ICA o AQI), el que usa IQAir. Es más exigente que la "
+    "escala chilena y también cuenta el ozono. Color sólido: comunas con estación SINCA, con su MP de 24 h y su ozono de "
+    "8 h. Color tenue: estimación del modelo CAMS, solo con MP. IQAir da más peso a las últimas horas y suma sensores "
+    "propios, así que puede marcar otro valor."
 )
 NOTA_OZONO = (
     f"Ozono promedio de las últimas 8 h en cada estación; en gris, las que no lo miden. Guía OMS: {gases.GUIA_O3} ppb "
@@ -282,23 +315,33 @@ def botones_capa(tipo: str) -> html.Div:
                      for i, (k, n) in enumerate(CAPAS.items(), start=1)], className="seg-group", role="group")
 
 
-def de_capa(region: str | None, capa: str, nombre_tema: str | None):
+def de_capa(region: str | None, capa: str, nombre_tema: str | None, escala: str | None = None):
     if not region:
         return go.Figure(), None
     geo = clima_comunal.comunas_de(region)
-    df = series.current_data(region) if region in series.regiones() else pd.DataFrame()
+    pais = region == PAIS
+    df = comuna.mediciones(region)
     latest = series.latest_rows(df) if not df.empty else pd.DataFrame(columns=["estacion", "comuna", "lat", "lon", "temp"])
     marco = geo if not geo.empty else latest
     centro, zoom = encuadre(marco["lat"], marco["lon"]) if not marco.empty else ({"lat": -33.45, "lon": -70.66}, 8.0)
-    geometria = get_relative_path(f"/geo/{region_de(region)}.json?v={version_poligonos()}")
+    geometria = get_relative_path(f"/geo/{PAIS if pais else region_de(region)}.json?v={version_poligonos(pais)}")
     meta = {"encuadre": None}
-    if not marco.empty:
+    if pais:
+        meta["encuadre"] = CHILE_CONTINENTAL
+    elif not marco.empty:
         m = marco[main_body(marco[["lat", "lon"]].astype(float))]
         meta["encuadre"] = [float(m["lon"].min()), float(m["lat"].min()), float(m["lon"].max()), float(m["lat"].max())]
     if capa == "gec":
         cond24 = gec.condiciones_24h(df) if not df.empty else pd.DataFrame(columns=["nivel", "cond"])
-        fig = mapa_gec(geo, latest, cond24, clima_comunal.aire_region(region), geometria, nombre_tema)
-        ley = _leyenda(leyenda_gec(), NOTA_GEC)
+        estimadas = clima_comunal.aire_region(region)
+        if escala == MUNDO:
+            o3 = gases.recientes(df).set_index("estacion")["o3"] if not df.empty else pd.Series(dtype=float)
+            cond24, estimadas = _en_epa(cond24, estimadas, o3)
+            fig = mapa_gec(geo, latest, cond24, estimadas, geometria, nombre_tema, CLAVES_EPA)
+            ley = _leyenda(leyenda_epa(), NOTA_EPA)
+        else:
+            fig = mapa_gec(geo, latest, cond24, estimadas, geometria, nombre_tema)
+            ley = _leyenda(leyenda_gec(), NOTA_GEC)
     elif capa == "o3":
         fig = mapa_ozono(geo, gases.recientes(df) if not df.empty else pd.DataFrame(), gases.GUIA_O3, geometria,
                          nombre_tema)
@@ -306,7 +349,7 @@ def de_capa(region: str | None, capa: str, nombre_tema: str | None):
                                   "Ozono · 8 h"), NOTA_OZONO)
     elif capa == "est":
         red = estacion.red()
-        red = red[red["region"] == region] if not red.empty else red
+        red = red[red["region"] == region] if not red.empty and not pais else red
         fig = mapa_estaciones(geo, red, geometria, nombre_tema)
         hasta = estacion.red_hasta()
         ley = _leyenda(_puntos([(e.capitalize(), color_transmision(e, nombre_tema)) for e in ("al día", "atrasada", "sin datos")],
@@ -318,6 +361,12 @@ def de_capa(region: str | None, capa: str, nombre_tema: str | None):
         ley = _leyenda(_gradiente(ESCALA_TEMPERATURA, [f"{RANGO_T[0]}°", "", "", f"{RANGO_T[1]} °C"], "Temperatura ahora"),
                        NOTA_TEMP)
     fig.update_traces(below="", selector={"type": "scattermap"})
+    if pais:
+        # a esta escala los nombres y valores se enciman y los límites taparían el color
+        fig.update_traces(marker_line_width=0.3, selector=lambda t: t.type == "choroplethmap" and t.marker.line.width)
+        for t in fig.select_traces(selector={"type": "scattermap"}):
+            t.update(mode="markers", marker_size=t.marker.size * 0.55)
+        centro, zoom = {"lat": -36.8, "lon": -71.0}, 3.2
     fig = _layout(fig, nombre_tema, centro, zoom, region)
     # visor.js encuadra con el tamaño real del visor
     fig.update_layout(meta=meta)

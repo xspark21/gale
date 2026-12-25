@@ -5,8 +5,9 @@ from dash import html
 
 from src.datos.geo import haversine_km
 from src.dominio import comuna, estacion
-from src.dominio import interpretacion as interp
+from src.dominio.escalas import comparar
 from src.ui.components import num
+from src.ui.escalas import comp_escalas, leer
 from src.ui.iconos import boton, icono
 
 ESTADOS = {"al día": "Al día", "atrasada": "Atrasada", "sin datos": "Sin datos en 24 h"}
@@ -27,7 +28,7 @@ def _tira(var: str, nombre: str, celdas: list[bool], horas: list) -> html.Div:
     ], className="tira-fila", **{"data-var": var})
 
 
-def ficha_estacion(nombre: str, comuna_ref: str | None = None) -> list:
+def ficha_estacion(nombre: str, comuna_ref: str | None = None, escala: str | None = None) -> list:
     t = estacion.transmision(nombre)
     if t is None:
         return [html.P("No encontramos esa estación.", className="bl-note")]
@@ -49,8 +50,11 @@ def ficha_estacion(nombre: str, comuna_ref: str | None = None) -> list:
 
     aire = []
     if r is not None and isinstance(r.cond, str):
-        aire = [html.Div([html.Span(className=f"punto-cond c-{r.cond.lower()}"),
-                          html.Span(f"{interp.NOMBRES[r.cond]} · nivel {r.cond}")], className="ficha-linea"),
+        esc = comparar(r.pm25_24, r.pm10_24, r.o3)
+        lec = leer(r.cond, esc, escala)
+        aire = [html.Div([html.Span(className=f"punto-cond {lec.clase}"),
+                          html.Span(f"{lec.nombre} · {lec.detalle}")], className="ficha-linea"),
+                comp_escalas(r.cond, esc),
                 html.Div([html.Span(f"{k} {num(v, d)} {u}") for k, v, d, u in (
                     ("MP2,5", r.pm25_24, 0, "µg/m³"), ("MP10", r.pm10_24, 0, "µg/m³"), ("O₃", r.o3, 0, "ppb"),
                     ("NO₂", r.no2, 0, "ppb")) if pd.notna(v)], className="ficha-cifras")]

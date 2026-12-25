@@ -6,7 +6,7 @@ from src.datos import pronostico
 from src.datos.geo import comunas, normalizar
 from src.dominio import gec
 from src.dominio.hora import ahora_local
-from src.dominio.lugares import region_de
+from src.dominio.lugares import PAIS, region_de
 
 NOTA_MODELO_AIRE = (
     "Aire estimado: modelo CAMS de Copernicus vía Open-Meteo, en el centro de cada comuna, con celdas de 10 a 40 km. "
@@ -38,7 +38,7 @@ def hora_actual() -> pd.Timestamp:
 
 def comunas_de(region: str | None) -> pd.DataFrame:
     clave = region_de(region)
-    filas = [(c.nombre, c.lat, c.lon) for c in comunas() if clave and region_de(c.region) == clave]
+    filas = [(c.nombre, c.lat, c.lon) for c in comunas() if (clave and region_de(c.region) == clave) or (region == PAIS and region_de(c.region))]
     return pd.DataFrame(filas, columns=["comuna", "lat", "lon"]).sort_values("comuna", key=lambda s: s.map(normalizar))
 
 
