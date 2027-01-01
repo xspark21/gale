@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 
 import dash
 import flask
@@ -9,10 +9,8 @@ from dash import ALL, ClientsideFunction, Input, Output, State, callback, client
 from dash.exceptions import PreventUpdate
 
 from src.datos.geo import compacto, normalizar
-from src.datos.series import region_por_defecto
-from src.dominio import aire_salidas, bitacora, comuna, lugares, rutas
+from src.dominio import actividades, aire_salidas, bitacora, comuna, lugares, rutas
 from src.dominio.aire_lugar import aire_en
-from src.dominio.exposicion import estimar_exposicion
 from src.dominio.hora import hoy_local
 from src.ui import bitacora as ui
 from src.ui.components import GRAPH_CONFIG
@@ -43,10 +41,17 @@ def _abrir_sesion(ses: dict) -> dict:
     return ses
 
 
-def _aire_para(sel: dict, region_barra: str | None) -> dict | None:
-    lat, lon = sel.get("lat"), sel.get("lon")
-    coords = (lat, lon) if lat is not None and lon is not None else lugares.coordenadas(sel.get("nombre"))
-    return aire_en(coords, region_barra or region_por_defecto())
+def _dia(fecha: str | None) -> date | None:
+    try:
+        return date.fromisoformat((fecha or "")[:10])
+    except ValueError:
+        return None
+
+
+def _aire_para(sel: dict, dia: date | None = None) -> dict | None:
+    sel = lugares.ubicar(sel)
+    c = lugares.comuna_llamada(sel["nombre"]) if sel.get("entera") else None
+    return aire_en((sel["lat"], sel["lon"]) if sel["lat"] is not None else None, c.nombre if c else None, dia)
 
 
 def _pulsado() -> bool:
@@ -129,8 +134,8 @@ layout = html.Div(id="bit-root", **{"data-pagina": "bitacora"}, children=[
                     html.Div([html.H3("Rutas para hoy", className="grupo-titulo"),
                               html.Span(id="bit-rutas-n", className="sec-n")], className="historial-cab",
                              **{"data-asomo": ""}),
-                    html.P("Primero las de aire más limpio ahora: el MP2,5 medido más cerca del inicio, menos lo que "
-                           "limpia la altura.", className="bl-note"),
+                    html.P("Primero las de aire más limpio: el MP2,5 de las últimas 24 h en la estación cercana al "
+                           "inicio, o el estimado si no hay. A igual aire, la más corta.", className="bl-note"),
                     html.Div([html.Button(t, id={"type": "bit-dur", "k": k}, n_clicks=0, type="button",
                                           className="seg on" if k == "todas" else "seg")
                               for k, t in ui.DURACIONES], className="seg-group bit-durs"),
@@ -401,10 +406,6 @@ def _puntos(u: str) -> tuple[list[dict], list[str], list[dict]]:
     return puntos, sin_ubicar, regs
 
 
-def _sugeridas(region: str | None) -> list[dict]:
-    return rutas.sugeridas(region or region_por_defecto())
-
-
 def _detalle_ruta(s: dict) -> str:
     return f"{ui.duracion(s['minutos'])} · {ui.aire_ruta(s)}"
 
@@ -420,19 +421,18 @@ def _detalle_ruta(s: dict) -> str:
     Input("bit-vista", "data"),
     Input("bit-ruta-sel", "data"),
     State("comuna", "data"),
-    State("region", "data"),
 )
-def _mapa(session, _, tema, sel, vista, ruta_sel, nombre_comuna, region):
+def _mapa(session, _, tema, sel, vista, ruta_sel, nombre_comuna):
     u = _usuario(session)
     if not u:
         raise PreventUpdate
     if vista == "rutas":
-        sug = [{**s, "detalle": _detalle_ruta(s)} for s in _sugeridas(region)]
+        sug = [{**s, "detalle": _detalle_ruta(s)} for s in rutas.sugeridas()]
         return mapa_rutas(sug, tema, ruta_sel), ui.leyenda_rutas(len(sug), rutas.fuente()), True
     puntos, sin_ubicar, _ = _puntos(u)
     c = comuna.buscar(nombre_comuna)
     para_mapa = [{**p, "ultima": ui.fecha_corta(p["ultima"]),
-                  "cod": lugares.codificar({"nombre": p["lugar"], "lat": p["lat"], "lon": p["lon"]})} for p in puntos]
+                  "cod": lugares.codificar(lugares.guardado(p["lugar"], p["lat"], p["lon"], p["entero"]))} for p in puntos]
     fig = mapa_lugares(para_mapa, tema, sel, (c.lat, c.lon) if c else None)
     return fig, ui.leyenda(puntos, sin_ubicar), bool(puntos)
 
@@ -445,15 +445,14 @@ def _mapa(session, _, tema, sel, vista, ruta_sel, nombre_comuna, region):
     Input("bit-vista", "data"),
     Input("bit-ruta-sel", "data"),
     State("bit-session", "data"),
-    State("region", "data"),
 )
-def _ficha(sel, _, vista, ruta_sel, session, region):
+def _ficha(sel, _, vista, ruta_sel, session):
     u = _usuario(session)
     if vista == "rutas":
         r = rutas.por_id(ruta_sel)
         if not u or r is None:
             return [], True
-        return ui.ficha_ruta(rutas.evaluar(r, region or region_por_defecto())), False
+        return ui.ficha_ruta(rutas.evaluar(r)), False
     if not sel or not u:
         return [], True
     puntos, _, regs = _puntos(u)
@@ -506,9 +505,8 @@ clientside_callback(
     Input("bit-ruta-sel", "data"),
     Input({"type": "bit-dur", "k": ALL}, "n_clicks"),
     State("bit-dur", "data"),
-    State("region", "data"),
 )
-def _rutas(vista, sel, _d, dur, region):
+def _rutas(vista, sel, _d, dur):
     if vista != "rutas":
         raise PreventUpdate
     if isinstance(ctx.triggered_id, dict):
@@ -516,7 +514,7 @@ def _rutas(vista, sel, _d, dur, region):
             raise PreventUpdate
         dur = ctx.triggered_id["k"]
     dur = dur or "todas"
-    sug = _sugeridas(region)
+    sug = rutas.sugeridas()
     lista = ui.rutas_lista(sug, sel, dur)
     n = sum(ui.en_duracion(s["minutos"], dur) for s in sug)
     clases = ["seg on" if o["id"]["k"] == dur else "seg" for o in ctx.outputs_list[-1]]
@@ -551,6 +549,7 @@ def _tu_aire(session, _, cal, vista):
     Output("bit-altitud", "value"),
     Output("bit-notas", "value"),
     Output("bit-save-msg", "children", allow_duplicate=True),
+    Output("bit-fecha", "max_date_allowed"),
     Input("bit-nueva", "n_clicks"),
     Input("bit-abrir", "data"),
     State("bit-lugar", "options"),
@@ -571,7 +570,7 @@ def _abrir(n, pedido, opciones, cerrado):
                *(o for o in opciones or [] if o.get("value") != lugar)]
     return (False, campos.get("fecha", no_update), campos.get("actividad", no_update), lugar, ops,
             campos.get("duracion", no_update), campos.get("distancia", no_update), campos.get("altitud", no_update),
-            campos.get("notas", no_update), "")
+            campos.get("notas", no_update), "", hoy_local().isoformat())
 
 
 clientside_callback(
@@ -584,13 +583,14 @@ clientside_callback(
 
 @callback(
     Output("bit-fecha", "date", allow_duplicate=True),
+    Output("bit-fecha", "max_date_allowed", allow_duplicate=True),
     Input("bit-hoy", "n_clicks"),
     Input("bit-ayer", "n_clicks"),
     prevent_initial_call=True,
 )
 def _fecha_rapida(_h, _a):
     hoy = hoy_local()
-    return (hoy - timedelta(days=1) if ctx.triggered_id == "bit-ayer" else hoy).isoformat()
+    return (hoy - timedelta(days=1) if ctx.triggered_id == "bit-ayer" else hoy).isoformat(), hoy.isoformat()
 
 
 @callback(
@@ -614,10 +614,8 @@ def _punto(p):
         raise PreventUpdate
     lat, lon = float(p["lat"]), float(p["lon"])
     cerca = lugares.del_catalogo_cerca(lat, lon)
-    if cerca:
-        nombre, lat, lon = cerca["nombre"], cerca["lat"], cerca["lon"]
-    else:
-        nombre = comuna.en_punto(lat, lon) or f"{lat:.4f}, {lon:.4f}"
+    # el lugar cercano solo presta el nombre: con sus coordenadas el punto podría cambiar de estación
+    nombre = cerca["nombre"] if cerca else comuna.en_punto(lat, lon) or f"{lat:.4f}, {lon:.4f}"
     return {"campos": {"lugar": lugares.codificar({"nombre": nombre, "lat": lat, "lon": lon})}, "t": time.time()}
 
 
@@ -644,7 +642,8 @@ def _buscar_lugar(consulta, region_nombre, actual):
     resultados, estado = lugares.buscar(consulta, region=region)
     opciones = [_opcion_lugar(l, consulta) for l in resultados]
     if len(consulta) >= 2:
-        opciones.append({"label": f"Usar «{consulta}» (ubicación aproximada)",
+        nota = "ubicación aproximada" if lugares.coordenadas(consulta) else "sin ubicación: se guarda sin dato de aire"
+        opciones.append({"label": f"Usar «{consulta}» ({nota})",
                          "value": lugares.codificar({"nombre": consulta}), "search": consulta})
     if actual and all(o["value"] != actual for o in opciones):
         opciones.insert(0, {"label": lugares.decodificar(actual)["nombre"], "value": actual})
@@ -663,23 +662,15 @@ def _buscar_lugar(consulta, region_nombre, actual):
     Input("bit-lugar", "value"),
     Input("bit-duracion", "value"),
     Input("bit-distancia", "value"),
-    Input("bit-altitud", "value"),
     Input("bit-fecha", "date"),
-    State("region", "data"),
 )
-def _estimar(act, lugar, dur, dist, alt, fecha, region_barra):
+def _estimar(act, lugar, dur, dist, fecha):
     sel = lugares.decodificar(lugar)
     if not sel["nombre"]:
-        return html.P("Elige el lugar para estimar el MP2,5 que respiraste.", className="estim estim-espera")
-    aire = _aire_para(sel, region_barra)
-    if aire is None:
-        return html.P("No hay mediciones de aire cerca de este lugar: no se puede estimar.", className="estim estim-espera")
-    exp = estimar_exposicion(
-        actividad=act or "Trekking", pm25_base=aire["pm25"], pm10_base=aire["pm10"], condicion=aire["condicion"],
-        duracion_min=float(dur) if dur else None, distancia_km=float(dist) if dist else None,
-        altitud_m=float(alt) if alt else None, comuna_lugar=sel["nombre"],
-    )
-    return ui.estimacion(exp, aire, fecha)
+        return html.P("Elige el lugar para ver el aire de ese día.", className="estim estim-espera")
+    sel = lugares.ubicar(sel)
+    return ui.estimacion(_aire_para(sel, _dia(fecha)), sel["lat"] is not None,
+                         *actividades.duracion(act or "Trekking", dur, dist))
 
 
 @callback(
@@ -698,32 +689,27 @@ def _estimar(act, lugar, dur, dist, alt, fecha, region_barra):
     State("bit-altitud", "value"),
     State("bit-notas", "value"),
     State("bit-refresh", "data"),
-    State("region", "data"),
     State("bit-mes", "data"),
     prevent_initial_call=True,
 )
-def _guardar(n, session, fecha, lugar, act, dur, dist, alt, notas, ref, region_barra, mes):
+def _guardar(n, session, fecha, lugar, act, dur, dist, alt, notas, ref, mes):
     u = _usuario(session)
     if not n or not u:
         raise PreventUpdate
     sel = lugares.decodificar(lugar)
     if not sel["nombre"]:
         return _error("Elige el lugar de la salida."), no_update, no_update, no_update, no_update
-    aire = _aire_para(sel, region_barra)
-    if aire is None:
-        return (_error("No hay mediciones de aire para este lugar: no se puede estimar el MP2,5."),
-                no_update, no_update, no_update, no_update)
+    sel = lugares.ubicar(sel)
+    aire = _aire_para(sel, _dia(fecha))
     ok, msg = bitacora.agregar_registro(
         usuario=u, fecha=fecha, comuna_lugar=sel["nombre"], actividad=act, notas=notas, duracion_min=dur,
-        distancia_km=dist, altitud_m=alt, pm25_ref=aire["pm25"], pm10_ref=aire["pm10"],
-        condicion_ref=aire["condicion"], fuente_aire=aire["fuente"], lat=sel["lat"], lon=sel["lon"],
+        distancia_km=dist, altitud_m=alt, aire=aire, lat=sel["lat"], lon=sel["lon"], lugar_entero=sel["entera"],
     )
     if not ok:
         return _error(msg), no_update, no_update, no_update, no_update
     regs = bitacora.listar_registros(u)
-    nueva = next((r for r in regs if r["id"] == msg), None)
     racha = bitacora.racha_actual(regs)
-    aviso = f"Salida guardada: {ui.cifra(nueva['pm25_inhalado_ug'] if nueva else 0)} µg de MP2,5."
+    aviso = f"Salida guardada: {ui.cifra(aire['pm25'])} µg/m³ de MP2,5." if aire else "Salida guardada, sin dato de aire."
     if racha >= 2:
         aviso += f" Llevas {racha} días seguidos."
     destino = {"año": int(fecha[:4]), "mes": int(fecha[5:7])}
@@ -763,7 +749,8 @@ def _accion(acc, session, ref):
         if r is None:
             raise PreventUpdate
         campos = {"fecha": hoy_local().isoformat(), "actividad": r["actividad"],
-                  "lugar": lugares.codificar({"nombre": r["comuna_lugar"], "lat": r.get("lat"), "lon": r.get("lon")}),
+                  "lugar": lugares.codificar(lugares.guardado(r["comuna_lugar"], r.get("lat"), r.get("lon"),
+                                                            r.get("lugar_entero"))),
                   "duracion": r.get("duracion_min"), "distancia": r.get("distancia_km"), "altitud": r.get("altitud_m"),
                   "notas": ""}
         return no_update, no_update, no_update, no_update, {"campos": campos, "t": time.time()}

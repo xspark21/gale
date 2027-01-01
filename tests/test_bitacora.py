@@ -8,6 +8,7 @@ import pytest
 from src.datos import almacen
 from src.dominio import aire_salidas, bitacora, interpretacion
 from src.dominio.hora import hoy_local
+from src.ui import bitacora as ui
 
 
 @pytest.fixture(autouse=True)
@@ -17,10 +18,12 @@ def base(tmp_path, monkeypatch):
     return ruta
 
 
+AIRE = {"pm25": 20.0, "condicion": "Bueno", "fuente": "prueba", "estimado": False}
+
+
 def _salida(usuario="ana", fecha="2026-12-01", lugar="Ñuñoa", **kw):
     return bitacora.agregar_registro(
-        usuario, fecha, lugar, "Trote", "", duracion_min=30, pm25_ref=20, pm10_ref=40,
-        condicion_ref="Bueno", fuente_aire="prueba", **kw,
+        usuario, fecha, lugar, "Trote", "", **{"duracion_min": 30, "aire": AIRE, **kw},
     )
 
 
@@ -105,40 +108,62 @@ def test_fecha_futura_no_se_guarda():
     assert not ok and "futura" in msg
 
 
-def test_el_valle_no_descuenta_por_altura(base):
-    bitacora.registrar_usuario("ana", "Ana", "clave1")
-    _salida(altitud_m=500)
-    assert bitacora.listar_registros("ana")[0]["pureza_relativa_pct"] == 0
-    with sqlite3.connect(base) as con:
-        con.execute("UPDATE salidas SET pureza_relativa_pct = 100")
-    almacen._preparadas.clear()
-    assert bitacora.listar_registros("ana")[0]["pureza_relativa_pct"] == 0
-
-
-def test_la_salida_guarda_el_mp25_medido_sin_el_descuento_por_altura():
+def test_una_salida_guarda_solo_lo_anotado_y_el_aire_de_ese_dia():
     bitacora.registrar_usuario("ana", "Ana", "clave1")
     _salida(altitud_m=1800)
     r = bitacora.listar_registros("ana")[0]
-    assert r["pureza_relativa_pct"] > 0 and r["pm25_aire"] == 20
+    assert (r["altitud_m"], r["pm25_aire"], r["condicion_aire"], r["aire_origen"]) == (1800, 20, "Bueno", "medido")
+    assert r["pureza_relativa_pct"] is r["pm25_inhalado_ug"] is r["pm10_inhalado_ug"] is None
+    _salida(fecha="2026-12-02")
+    assert bitacora.listar_registros("ana")[0]["altitud_m"] is None
 
 
-def test_las_bases_anteriores_ganan_la_columna_pm25_aire(base):
+def test_una_salida_sin_aire_se_guarda():
+    bitacora.registrar_usuario("ana", "Ana", "clave1")
+    assert _salida(aire=None)[0]
+    r = bitacora.listar_registros("ana")[0]
+    assert r["duracion_min"] == 30 and bitacora.aire_del_dia(r) is None
+    assert all(r[c] is None for c in ("pm25_aire", "condicion_aire", "fuente_aire", "aire_origen"))
+    assert aire_salidas.resumen([r], 2026, 12)["sin_condicion"] == 1
+
+
+def test_el_aire_de_otro_momento_no_cuenta_como_el_del_dia():
+    """Antes de `aire_origen` se guardaba la última medición horaria, aunque la salida fuera de otro día."""
+    antigua = {"fecha": "2026-12-14", "actividad": "Trote", "duracion_min": 30, "pm25_aire": 17.0, "condicion_aire": "Bueno",
+               "fuente_aire": "Estación X · medición 09-12 05:00"}
+    assert bitacora.aire_del_dia(antigua) is None
+    r = aire_salidas.resumen([antigua], 2026, 12)
+    assert (r["pm25"], r["condiciones"], r["sin_condicion"]) == (None, [], 1)
+
+
+def test_las_salidas_sin_dato_no_cuentan_como_aire_sucio():
+    buena = {"fecha": "2026-12-02", "duracion_min": 30, "pm25_aire": 10.0, "condicion_aire": "Bueno", "aire_origen": "medido"}
+    sin = {"fecha": "2026-12-03", "duracion_min": 30}
+    assert "1 de 1 con aire bueno" in str(ui.tu_aire(aire_salidas.resumen([buena, sin], 2026, 12), 2026, 12))
+    assert "con aire bueno" not in str(ui.tu_aire(aire_salidas.resumen([sin], 2026, 12), 2026, 12))
+
+
+@pytest.mark.parametrize("columna", ["pm25_aire REAL", "lugar_entero INTEGER", "aire_origen TEXT"])
+def test_las_bases_anteriores_ganan_las_columnas_nuevas(base, columna):
     base.parent.mkdir(parents=True)
     with sqlite3.connect(base) as con:
-        con.executescript(almacen.ESQUEMA.replace("    pm25_aire REAL,\n", ""))
+        con.executescript(almacen.ESQUEMA.replace(f"    {columna},\n", ""))
         con.execute("INSERT INTO usuarios VALUES ('ana', 'Ana', 's', 'h', '2026-12-01', NULL)")
         con.execute("INSERT INTO salidas (id, usuario, fecha, actividad, comuna_lugar, creado) "
                     "VALUES ('x', 'ana', '2026-12-01', 'Trote', 'Ñuñoa', '2026-12-01')")
-    assert bitacora.listar_registros("ana")[0]["pm25_aire"] is None
+    assert bitacora.listar_registros("ana")[0][columna.split()[0]] is None
 
 
 def test_tu_aire_promedia_lo_medido_segun_la_duracion():
     regs = [
-        {"fecha": "2026-12-02", "actividad": "Trote", "duracion_min": 30, "pm25_aire": 10.0, "condicion_aire": "Bueno"},
+        {"fecha": "2026-12-02", "actividad": "Trote", "duracion_min": 30, "pm25_aire": 10.0, "condicion_aire": "Bueno",
+         "aire_origen": "medido"},
         {"fecha": "2026-12-05", "actividad": "Trekking", "duracion_min": 90, "pm25_aire": 40.0,
-         "condicion_aire": "Regular"},
-        {"fecha": "2026-12-09", "actividad": "Trote", "duracion_min": 20, "pm25_aire": None, "condicion_aire": "Bueno"},
-        {"fecha": "2026-10-01", "actividad": "Caminata", "duracion_min": 60, "pm25_aire": 7.0},
+         "condicion_aire": "Regular", "aire_origen": "medido"},
+        {"fecha": "2026-12-09", "actividad": "Trote", "duracion_min": 20, "pm25_aire": 99.0, "condicion_aire": "Bueno",
+         "aire_origen": "estimado"},
+        {"fecha": "2026-10-01", "actividad": "Caminata", "duracion_min": 60, "pm25_aire": 7.0, "condicion_aire": "Bueno",
+         "aire_origen": "medido"},
     ]
     r = aire_salidas.resumen(regs, 2026, 12)
     assert (r["n"], r["con_pm25"], r["pm25"]) == (3, 2, 32.5)
@@ -164,34 +189,31 @@ def test_rachas():
     assert bitacora.mejor_racha([]) == 0
 
 
-def test_resumen_del_mes_y_lo_que_ahorra_la_altura():
+def test_resumen_del_mes():
     regs = [
-        {"fecha": "2026-12-01", "actividad": "Trote", "duracion_min": 30, "distancia_km": 5.0,
-         "pm25_inhalado_ug": 60.0, "pureza_relativa_pct": 0},
-        {"fecha": "2026-12-01", "actividad": "Trekking", "duracion_min": 90, "distancia_km": None,
-         "pm25_inhalado_ug": 30.0, "pureza_relativa_pct": 25},
-        {"fecha": "2026-11-30", "actividad": "Trote", "duracion_min": 10, "pm25_inhalado_ug": 1.0},
+        {"fecha": "2026-12-01", "actividad": "Trote", "duracion_min": 30, "distancia_km": 5.0},
+        {"fecha": "2026-12-01", "actividad": "Trekking", "duracion_min": 90, "distancia_km": None},
+        {"fecha": "2026-11-30", "actividad": "Trote", "duracion_min": 10},
     ]
     mes = bitacora.del_mes(regs, 2026, 12)
     r = bitacora.resumen(mes)
     assert (r["n"], r["dias"], r["minutos"], r["km"], r["con_km"]) == (2, 1, 120, 5.0, 1)
-    assert r["pm25"] == 90.0 and r["evitado"] == 10.0
     assert r["actividades"] == {"Trote": 1, "Trekking": 1}
-    assert bitacora.datos_calendario(regs, 2026, 12) == {1: {"n": 2, "pm25": 90.0, "km": 5.0, "min": 120.0}}
+    assert bitacora.datos_calendario(regs, 2026, 12) == {1: {"n": 2, "km": 5.0, "min": 120.0}}
 
 
 def test_lugares_se_agrupan_por_nombre():
     regs = [
         {"fecha": "2026-12-01", "comuna_lugar": "Cerro Manquehue", "actividad": "Trekking", "lat": -33.35, "lon": -70.57,
-         "pm25_inhalado_ug": 10.0, "altitud_m": 1350},
+         "altitud_m": 1350},
         {"fecha": "2026-12-05", "comuna_lugar": "cerro manquehue", "actividad": "Trote", "lat": -33.35, "lon": -70.57,
-         "pm25_inhalado_ug": 5.0, "altitud_m": 900},
+         "altitud_m": 900},
         {"fecha": "2026-12-03", "comuna_lugar": "Ñuñoa", "actividad": "Caminata"},
         {"fecha": "2026-12-04", "comuna_lugar": "Un lugar inventado", "actividad": "Caminata"},
     ]
     puntos, sin_ubicar = bitacora.lugares_registrados(regs)
     cerro = next(p for p in puntos if p["clave"] == bitacora.clave_lugar("Cerro Manquehue"))
-    assert (cerro["visitas"], cerro["ultima"], cerro["pm25"], cerro["altitud"]) == (2, "2026-12-05", 15.0, 1350)
+    assert (cerro["visitas"], cerro["ultima"], cerro["altitud"]) == (2, "2026-12-05", 1350)
     assert cerro["actividades"] == "Trekking, Trote"
     assert any(p["lugar"] == "Ñuñoa" for p in puntos)
     assert sin_ubicar == ["Un lugar inventado"]

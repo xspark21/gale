@@ -8,20 +8,18 @@ from dash import get_relative_path, html
 from src.datos import series
 from src.datos.geo import encuadre, main_body, normalizar, version_poligonos
 from src.datos.viento import vectores
-from src.dominio import clima_comunal, comuna, estacion, gases, gec
+from src.dominio import campo, clima_comunal, comuna, estacion, gases, gec
 from src.dominio import interpretacion as interp
+from src.dominio.aqi import POLLUTANTS
 from src.dominio.escalas import EPA_CATEGORIAS, comparar
 from src.dominio.lugares import PAIS, region_de
 from src.ui import tema
 from src.ui.escalas import MUNDO
 from src.ui.iconos import icono
+from src.ui.imagen import OPACIDAD
 from src.ui.tema import CLAVES_EPA, FUENTE
 
-ESCALA_TEMPERATURA = [
-    [0.00, "#102a83"], [0.15, "#1f6feb"], [0.30, "#38bdf8"], [0.45, "#34d399"],
-    [0.60, "#a3e635"], [0.75, "#f59e0b"], [0.90, "#ea580c"], [1.00, "#dc2626"],
-]
-RANGO_T = (0, 35)
+OMS_MP25 = POLLUTANTS["pm25"][1]
 CHILE_CONTINENTAL = [-75.8, -56.0, -66.3, -17.4]  # sin las islas del Pacífico, que dejarían el país diminuto
 ESCALA_OZONO = [[0.0, "#e0f2fe"], [0.35, "#7dd3fc"], [0.6, "#a78bfa"], [0.8, "#7c3aed"], [1.0, "#4c1d95"]]
 TRANSPARENTE = [[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]]
@@ -44,10 +42,10 @@ def _layout(fig: go.Figure, nombre_tema: str | None, centro: dict, zoom: float, 
     return fig
 
 
-def _limites(comunas: pd.DataFrame, geometria: str, p: dict) -> go.Choroplethmap:
+def _limites(comunas: pd.DataFrame, geometria: str, p: dict, ancho: float = 1) -> go.Choroplethmap:
     return go.Choroplethmap(
         geojson=geometria, locations=comunas["comuna"].map(normalizar), z=[0] * len(comunas), colorscale=TRANSPARENTE,
-        showscale=False, below=BAJO_NOMBRES, marker={"line": {"width": 1, "color": p["borde_comuna"]}},
+        showscale=False, below=BAJO_NOMBRES, marker={"line": {"width": ancho, "color": p["borde_comuna"]}},
         hoverinfo="none", meta="co",
     )
 
@@ -59,48 +57,66 @@ def _relleno(claves: pd.Series, z: pd.Series, geometria: str, opacidad: float, *
     )
 
 
-def mapa_temperatura(comunas: pd.DataFrame, latest: pd.DataFrame, geometria: str, nombre_tema: str | None) -> go.Figure:
+def _con_imagen(fig: go.Figure, clave: str, cual: str, nombre_tema: str | None, estilo: str | None) -> go.Figure:
+    x0, y0, x1, y1 = campo.CAMPOS[cual](clave).caja
+    fuente = (f"/campo/{cual}/{clave}.png?tema={tema.nombre(nombre_tema)}"
+              f"&estilo={tema.nombre_estilo(estilo)}&v={campo.version(cual)}")
+    return fig.update_layout(map_layers=[{
+        "sourcetype": "image", "source": get_relative_path(fuente), "below": BAJO_CALLES,
+        "coordinates": [[x0, y1], [x1, y1], [x1, y0], [x0, y0]]}])
+
+
+def _valores(st: pd.DataFrame, texto: list[str], p: dict) -> go.Scattermap:
+    return go.Scattermap(
+        lat=st["lat"], lon=st["lon"], mode="markers+text", customdata=st["estacion"].tolist(), meta="est",
+        marker={"size": 7, "color": p["fg"]}, text=texto, textposition="top center",
+        textfont={"size": 12, "color": p["fg"]}, hoverinfo="none",
+    )
+
+
+def mapa_temperatura(comunas: pd.DataFrame, estaciones: pd.DataFrame, geometria: str, nombre_tema: str | None,
+                     estilo: str | None = None) -> go.Figure:
+    """Las comunas que traen `T` se pintan enteras; las demás quedan para la imagen del campo."""
     p = tema.paleta(nombre_tema)
     fig = go.Figure()
-    if not comunas.empty and "T" in comunas:
-        fig.add_trace(_limites(comunas, geometria, p))
-        fig.add_trace(_relleno(comunas["comuna"].map(normalizar), comunas["T"], geometria, p["relleno"],
-                               zmin=RANGO_T[0], zmax=RANGO_T[1], colorscale=ESCALA_TEMPERATURA))
-    st = latest.dropna(subset=["lat", "lon", "temp"]) if not latest.empty else latest
-    if not st.empty:
-        fig.add_trace(go.Scattermap(
-            lat=st["lat"], lon=st["lon"], mode="markers+text", customdata=st["estacion"].tolist(), meta="est",
-            marker={"size": 12, "color": st["temp"].tolist(), "colorscale": ESCALA_TEMPERATURA,
-                    "cmin": RANGO_T[0], "cmax": RANGO_T[1]},
-            text=[f"{t:.1f}°" for t in st["temp"]], textposition="top center",
-            textfont={"size": 11, "color": p["fg"]}, hoverinfo="none",
-        ))
-    return fig
+    if not comunas.empty:
+        fig.add_trace(_limites(comunas, geometria, p, 0.6))
+        con = comunas.dropna(subset=["T"]) if "T" in comunas else comunas[:0]
+        if not con.empty:
+            fig.add_trace(_relleno(con["comuna"].map(normalizar), con["T"], geometria, OPACIDAD, zmin=tema.RANGO_T[0],
+                                   zmax=tema.RANGO_T[1], colorscale=tema.escala("temp", nombre_tema, estilo)))
+    st = estaciones.dropna(subset=["lat", "lon", "temp"]) if not estaciones.empty else estaciones
+    return fig if st.empty else fig.add_trace(_valores(st, [f"{t:.0f}°" for t in st["temp"]], p))
 
 
-def mapa_gec(comunas: pd.DataFrame, latest: pd.DataFrame, cond24: pd.DataFrame, estimadas: pd.DataFrame,
-             geometria: str, nombre_tema: str | None, claves: tuple[str, ...] = gec.CONDICIONES) -> go.Figure:
+def mapa_mp25(comunas: pd.DataFrame, estaciones: pd.DataFrame, geometria: str, nombre_tema: str | None) -> go.Figure:
+    p = tema.paleta(nombre_tema)
+    fig = go.Figure()
+    if not comunas.empty:
+        fig.add_trace(_limites(comunas, geometria, p, 0.6))
+    st = estaciones.dropna(subset=["lat", "lon", "pm25_24"]) if not estaciones.empty else estaciones
+    return fig if st.empty else fig.add_trace(_valores(st, [f"{v:.0f}" for v in st["pm25_24"]], p))
+
+
+def mapa_gec(comunas: pd.DataFrame, estaciones: pd.DataFrame, geometria: str, nombre_tema: str | None,
+             claves: tuple[str, ...] = gec.CONDICIONES, estilo: str | None = None) -> go.Figure:
+    """`comunas` con la condición medida (`cond`) o, si no tiene, la estimada (`est_cond`)."""
     p = tema.paleta(nombre_tema)
     fig = go.Figure()
     n = len(claves)
-    escala = [[s, tema.color_condicion(c, nombre_tema)] for i, c in enumerate(claves) for s in (i / n, (i + 1) / n)]
+    escala = [[s, tema.color_condicion(c, nombre_tema, estilo)] for i, c in enumerate(claves) for s in (i / n, (i + 1) / n)]
     niveles = {"zmin": -0.5, "zmax": n - 0.5, "colorscale": escala}
     if not comunas.empty:
         fig.add_trace(_limites(comunas, geometria, p))
-    est = estimadas.dropna(subset=["est_cond"]) if not estimadas.empty else estimadas
-    if not est.empty:
-        fig.add_trace(_relleno(est["comuna"].map(normalizar), est["est_cond"].map(claves.index), geometria,
-                               p["estimado"], **niveles))
-    st = latest.dropna(subset=["lat", "lon"]) if not latest.empty else latest
-    st = st[st["estacion"].isin(cond24.index)] if not st.empty else st
+        medida = comunas["cond"].notna()
+        for grupo, columna, opacidad in ((comunas[~medida], "est_cond", "estimado"), (comunas[medida], "cond", "medido")):
+            grupo = grupo.dropna(subset=[columna])
+            if not grupo.empty:
+                fig.add_trace(_relleno(grupo["comuna"].map(normalizar), grupo[columna].map(claves.index), geometria,
+                                       p[opacidad], **niveles))
+    st = estaciones.dropna(subset=["cond"])
     if not st.empty:
-        nivel = st["estacion"].map(cond24["nivel"])
-        # si una comuna tiene varias estaciones, se pinta con la peor
-        peor = (st.assign(clave=st["comuna"].map(normalizar), nivel=nivel).sort_values("nivel")
-                .drop_duplicates("clave", keep="last"))
-        fig.add_trace(_relleno(peor["clave"], peor["nivel"], geometria, p["medido"], **niveles))
-    if not st.empty:
-        colores = [tema.color_condicion(c, nombre_tema) for c in st["estacion"].map(cond24["cond"])]
+        colores = [tema.color_condicion(c, nombre_tema, estilo) for c in st["cond"]]
         fig.add_trace(go.Scattermap(lat=st["lat"], lon=st["lon"], mode="markers",
                                     marker={"size": 11, "color": p["fg"], "opacity": 0.7}, hoverinfo="skip"))
         fig.add_trace(go.Scattermap(lat=st["lat"], lon=st["lon"], mode="markers", marker={"size": 8, "color": colores},
@@ -132,12 +148,13 @@ def mapa_ozono(comunas: pd.DataFrame, gases_df: pd.DataFrame, guia: float, geome
     return fig
 
 
-def color_transmision(estado: str, nombre_tema: str | None) -> str:
+def color_transmision(estado: str, nombre_tema: str | None, estilo: str | None = None) -> str:
     p = tema.paleta(nombre_tema)
-    return {"al día": p["fg"], "atrasada": tema.color_condicion("Alerta", nombre_tema)}.get(estado, p["muted"])
+    return {"al día": p["fg"], "atrasada": tema.color_condicion("Alerta", nombre_tema, estilo)}.get(estado, p["muted"])
 
 
-def mapa_estaciones(comunas: pd.DataFrame, red: pd.DataFrame, geometria: str, nombre_tema: str | None) -> go.Figure:
+def mapa_estaciones(comunas: pd.DataFrame, red: pd.DataFrame, geometria: str, nombre_tema: str | None,
+                    estilo: str | None = None) -> go.Figure:
     p = tema.paleta(nombre_tema)
     fig = go.Figure()
     if not comunas.empty:
@@ -153,7 +170,7 @@ def mapa_estaciones(comunas: pd.DataFrame, red: pd.DataFrame, geometria: str, no
         fig.add_trace(go.Scattermap(
             lat=g["lat"], lon=g["lon"], mode="markers+text", text=texto, textposition="top center",
             textfont={"size": 11, "color": p["fg"] if estado != "sin datos" else p["muted"]},
-            marker={"size": 13, "color": color_transmision(estado, nombre_tema), "opacity": 0.5 if estado == "sin datos" else 1},
+            marker={"size": 13, "color": color_transmision(estado, nombre_tema, estilo), "opacity": 0.5 if estado == "sin datos" else 1},
             customdata=g["estacion"].tolist(), hoverinfo="none", meta="est",
         ))
     return fig
@@ -236,12 +253,14 @@ def mapa_rutas(rutas: list[dict], nombre_tema: str | None, sel: str | None = Non
     return _layout(fig, nombre_tema, centro, zoom, "rutas")
 
 
-def _gradiente(escala: list, ticks: list[str], titulo: str) -> html.Div:
+def _gradiente(escala: list, marcas: list[tuple[float, str]], titulo: str) -> html.Div:
+    """`marcas`: dónde va cada texto sobre la barra, de 0 a 1."""
     pasos = ", ".join(f"{c} {v * 100:.0f}%" for v, c in escala)
     return html.Div([
         html.Div(titulo, className="ley-titulo"),
         html.Div(className="ley-barra", style={"background": f"linear-gradient(90deg, {pasos})"}),
-        html.Div([html.Span(t) for t in ticks], className="ley-ticks"),
+        html.Div([html.Span(t, style={"left": f"{x * 100:.0f}%", "transform": f"translateX(-{x * 100:.0f}%)"}) for x, t in marcas],
+                 className="ley-ticks"),
     ], className="ley-grad")
 
 
@@ -270,30 +289,37 @@ def leyenda_epa() -> html.Div:
                    "Calidad del aire · índice de EE. UU. (EPA)")
 
 
-def _en_epa(cond24: pd.DataFrame, estimadas: pd.DataFrame, o3: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
-    def niveles(*columnas) -> list[int]:
-        return [comparar(*v).epa.nivel for v in zip(*columnas)]
+def _en_epa(df: pd.DataFrame) -> pd.DataFrame:
+    """Cambia las condiciones GEC, medidas y estimadas, por la clave de su categoría de la EPA."""
+    def claves(cond, *columnas) -> list:
+        return [CLAVES_EPA[comparar(*v).epa.nivel] if isinstance(c, str) else None for c, *v in zip(cond, *columnas)]
 
-    if not cond24.empty:
-        n = niveles(cond24["pm25"], cond24["pm10"], o3.reindex(cond24.index))
-        cond24 = cond24.assign(nivel=n, cond=[CLAVES_EPA[i] for i in n])
-    est = estimadas.dropna(subset=["est_cond"])
-    est = est.assign(est_cond=[CLAVES_EPA[i] for i in niveles(est["est_pm25"], est["est_pm10"])])
-    return cond24, est
+    df = df.assign(cond=claves(df["cond"], df["pm25_24"], df["pm10_24"], df["o3"]))
+    return df.assign(est_cond=claves(df["est_cond"], df["est_pm25"], df["est_pm10"])) if "est_cond" in df else df
 
 
-CAPAS = {"temp": "Temperatura", "gec": "Aire", "o3": "Ozono", "est": "Estaciones"}
-NOTA_TEMP = ("Temperatura de ahora en cada comuna (pronóstico Open-Meteo en su centro). Puntos: estaciones de "
-             "monitoreo con su última medición. Las estelas avanzan hacia donde va el viento, más rápido mientras más fuerte sopla.")
+CAPAS = {"temp": "Temperatura", "gec": "Aire", "pm25": "MP2,5", "o3": "Ozono", "est": "Estaciones"}
+_VIENTO = "Las estelas avanzan hacia donde va el viento, más rápido mientras más fuerte sopla."
+_PUNTOS_TEMP = "Los puntos son las estaciones de aire: su temperatura también es del modelo, ahí no se mide."
+NOTA_TEMP = (
+    "Temperatura de ahora según el modelo de Open-Meteo, calculada con la altura del terreno a partir de unos 670 lugares "
+    f"del país. Bajo 0° el color ya no cambia. {_PUNTOS_TEMP} Al pasar por una "
+    f"comuna se ve la de su centro. {_VIENTO}"
+)
+NOTA_TEMP_COMUNAS = f"Temperatura de ahora en el centro de cada comuna, según el modelo de Open-Meteo. {_PUNTOS_TEMP} {_VIENTO}"
+NOTA_MP25 = (
+    f"MP2,5 promedio de 24 h medido por las estaciones SINCA (los números) y estimado entre ellas según la distancia. El color "
+    f"cambia de lado en {OMS_MP25:.0f} µg/m³, la guía de la OMS, y llega hasta 170, donde empieza la Emergencia. La barra no es proporcional. Sin color: no hay una estación a menos de {comuna.KM_REPRESENTATIVA:.0f} km. "
+    "No es la condición del aire, que también cuenta el MP10: esa está en «Aire»."
+)
 NOTA_GEC = (
-    "Color sólido: comunas con estación SINCA, con su promedio de 24 h clasificado en la escala oficial GEC, tal como "
-    "lo publica el Ministerio del Medio Ambiente (puntos: las estaciones). Color tenue: estimación del modelo CAMS "
-    "para las comunas sin estación; es una aproximación gruesa, no una medición. "
+    f"Color sólido: comunas con una estación SINCA propia o a menos de {comuna.KM_REPRESENTATIVA:.0f} km, con su promedio de "
+    "24 h en la escala oficial GEC (puntos: las estaciones). Color tenue: estimación del modelo CAMS para las demás; es una aproximación gruesa, no una medición. "
     "Al pasar por una comuna se ve también cómo queda frente a la guía de la OMS y en la escala de la EPA de EE. UU."
 )
 NOTA_EPA = (
     "Los mismos datos en el índice de la EPA de Estados Unidos (ICA o AQI), el que usa IQAir. Es más exigente que la "
-    "escala chilena y también cuenta el ozono. Color sólido: comunas con estación SINCA, con su MP de 24 h y su ozono de "
+    "escala chilena y también cuenta el ozono. Color sólido: comunas con estación SINCA propia o cercana, con su MP de 24 h y su ozono de "
     "8 h. Color tenue: estimación del modelo CAMS, solo con MP. IQAir da más peso a las últimas horas y suma sensores "
     "propios, así que puede marcar otro valor."
 )
@@ -315,16 +341,17 @@ def botones_capa(tipo: str) -> html.Div:
                      for i, (k, n) in enumerate(CAPAS.items(), start=1)], className="seg-group", role="group")
 
 
-def de_capa(region: str | None, capa: str, nombre_tema: str | None, escala: str | None = None):
+def de_capa(region: str | None, capa: str, nombre_tema: str | None, escala: str | None = None, estilo: str | None = None):
     if not region:
         return go.Figure(), None
     geo = clima_comunal.comunas_de(region)
     pais = region == PAIS
     df = comuna.mediciones(region)
-    latest = series.latest_rows(df) if not df.empty else pd.DataFrame(columns=["estacion", "comuna", "lat", "lon", "temp"])
+    latest = series.latest_rows(df) if not df.empty else pd.DataFrame(columns=["key", "estacion", "comuna", "lat", "lon", "temp", "humedad"])
     marco = geo if not geo.empty else latest
     centro, zoom = encuadre(marco["lat"], marco["lon"]) if not marco.empty else ({"lat": -33.45, "lon": -70.66}, 8.0)
-    geometria = get_relative_path(f"/geo/{PAIS if pais else region_de(region)}.json?v={version_poligonos(pais)}")
+    clave = PAIS if pais else region_de(region)
+    geometria = get_relative_path(f"/geo/{clave}.json?v={version_poligonos(pais)}")
     meta = {"encuadre": None}
     if pais:
         meta["encuadre"] = CHILE_CONTINENTAL
@@ -332,34 +359,45 @@ def de_capa(region: str | None, capa: str, nombre_tema: str | None, escala: str 
         m = marco[main_body(marco[["lat", "lon"]].astype(float))]
         meta["encuadre"] = [float(m["lon"].min()), float(m["lat"].min()), float(m["lon"].max()), float(m["lat"].max())]
     if capa == "gec":
-        cond24 = gec.condiciones_24h(df) if not df.empty else pd.DataFrame(columns=["nivel", "cond"])
-        estimadas = clima_comunal.aire_region(region)
+        aire, estaciones = comuna.aire_comunas(region), comuna.estaciones_region(region)
         if escala == MUNDO:
-            o3 = gases.recientes(df).set_index("estacion")["o3"] if not df.empty else pd.Series(dtype=float)
-            cond24, estimadas = _en_epa(cond24, estimadas, o3)
-            fig = mapa_gec(geo, latest, cond24, estimadas, geometria, nombre_tema, CLAVES_EPA)
+            fig = mapa_gec(_en_epa(aire), _en_epa(estaciones), geometria, nombre_tema, CLAVES_EPA, estilo)
             ley = _leyenda(leyenda_epa(), NOTA_EPA)
         else:
-            fig = mapa_gec(geo, latest, cond24, estimadas, geometria, nombre_tema)
+            fig = mapa_gec(aire, estaciones, geometria, nombre_tema, estilo=estilo)
             ley = _leyenda(leyenda_gec(), NOTA_GEC)
     elif capa == "o3":
         fig = mapa_ozono(geo, gases.recientes(df) if not df.empty else pd.DataFrame(), gases.GUIA_O3, geometria,
                          nombre_tema)
-        ley = _leyenda(_gradiente(ESCALA_OZONO, ["0", f"{gases.GUIA_O3:.0f}", f"{gases.GUIA_O3 * 1.2:.0f} ppb"],
-                                  "Ozono · 8 h"), NOTA_OZONO)
+        ley = _leyenda(_gradiente(ESCALA_OZONO, [(0, "0"), (1 / 1.2, f"{gases.GUIA_O3:.0f}"), (1, f"{gases.GUIA_O3 * 1.2:.0f}")],
+                                  "Ozono · 8 h, en ppb"), NOTA_OZONO)
     elif capa == "est":
         red = estacion.red()
         red = red[red["region"] == region] if not red.empty and not pais else red
-        fig = mapa_estaciones(geo, red, geometria, nombre_tema)
+        fig = mapa_estaciones(geo, red, geometria, nombre_tema, estilo)
         hasta = estacion.red_hasta()
-        ley = _leyenda(_puntos([(e.capitalize(), color_transmision(e, nombre_tema)) for e in ("al día", "atrasada", "sin datos")],
+        ley = _leyenda(_puntos([(e.capitalize(), color_transmision(e, nombre_tema, estilo)) for e in ("al día", "atrasada", "sin datos")],
                                f"Transmisión · red hasta {hasta:%H:%M}" if hasta else "Transmisión"), NOTA_EST)
+    elif capa == "pm25":
+        fig = mapa_mp25(geo, comuna.estaciones_region(region), geometria, nombre_tema)
+        if campo.mp25(clave):
+            _con_imagen(fig, clave, capa, nombre_tema, estilo)
+        # en la barra cada color ocupa lo mismo: en proporción, todo lo que pasa a diario cabría en la primera décima
+        tramos = [(i / 6, v, color) for i, (v, color) in enumerate(tema.campo(capa, nombre_tema, estilo))]
+        ley = _leyenda(_gradiente([[x, color] for x, _, color in tramos],
+                                  [(x, f"{v} OMS" if v == OMS_MP25 else str(v)) for x, v, _ in tramos if v in (0, OMS_MP25, 50, 170)],
+                                  "MP2,5 · 24 h, en µg/m³"), NOTA_MP25)
     else:
         ahora = clima_comunal.ahora(region)
-        fig = mapa_temperatura(ahora, latest, geometria, nombre_tema)
+        continuo = campo.temperatura(clave) is not None
+        # las islas del Pacífico quedan fuera del relieve: siguen de un solo color
+        pintadas = ahora.assign(T=ahora["T"].where(ahora["lon"] < campo.CONTINENTE[0])) if continuo else ahora
+        fig = mapa_temperatura(pintadas if "T" in ahora else geo, comuna.con_temperatura(latest), geometria, nombre_tema, estilo)
+        if continuo:
+            _con_imagen(fig, clave, capa, nombre_tema, estilo)
         meta["viento"] = vectores(ahora)
-        ley = _leyenda(_gradiente(ESCALA_TEMPERATURA, [f"{RANGO_T[0]}°", "", "", f"{RANGO_T[1]} °C"], "Temperatura ahora"),
-                       NOTA_TEMP)
+        ley = _leyenda(_gradiente(tema.escala(capa, nombre_tema, estilo), [(0, "0°"), (0.25, "10°"), (0.5, "20°"), (0.75, "30°"), (1, "40°")],
+                                  "Temperatura ahora, en °C"), NOTA_TEMP if continuo else NOTA_TEMP_COMUNAS)
     fig.update_traces(below="", selector={"type": "scattermap"})
     if pais:
         # a esta escala los nombres y valores se enciman y los límites taparían el color

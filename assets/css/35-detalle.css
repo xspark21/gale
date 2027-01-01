@@ -49,7 +49,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--cond) 18%, transparent);
-  color: var(--cond);
+  color: color-mix(in srgb, var(--cond) 55%, var(--fg));
   font-size: .75rem;
   font-weight: 700;
 }

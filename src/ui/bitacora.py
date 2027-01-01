@@ -8,8 +8,9 @@ from dash import dcc, html
 
 from src.dominio import bitacora, lugares
 from src.dominio import interpretacion as interp
-from src.dominio.aire_salidas import GUIA_PM25
-from src.dominio.exposicion import PERFILES_ACTIVIDAD, ResultadoExposicion
+from src.dominio.actividades import ACTIVIDADES
+from src.dominio.aire_salidas import GUIA_PM25, promedio_pm25
+from src.dominio.clima_comunal import MIN_HORAS
 from src.dominio.gec import CONDICIONES
 from src.dominio.hora import hoy_local
 from src.ui.components import ETIQUETAS_DROPDOWN
@@ -23,7 +24,7 @@ DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "doming
 DIAS_CORTOS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 ICONO_ACTIVIDAD = {"Caminata": "caminar", "Trekking": "montana", "Trote": "correr"}
 PLURAL = {"Caminata": "caminatas", "Trekking": "trekkings", "Trote": "trotes"}
-FILTROS_ACTIVIDAD = (("todas", "Todas"), *((a, a) for a in PERFILES_ACTIVIDAD))
+FILTROS_ACTIVIDAD = (("todas", "Todas"), *((a, a) for a in ACTIVIDADES))
 
 
 def cifra(v: float | None, d: int = 1) -> str:
@@ -61,7 +62,7 @@ def acceso() -> html.Div:
     return html.Div(id="bit-acceso", className="acceso", hidden=True, children=html.Div(className="acceso-caja", children=[
         icono("montana", "acceso-ico"),
         html.H1("Mi bitácora", className="acceso-titulo"),
-        html.P("Anota tus caminatas, trekkings y trotes, y mira cuánto MP2,5 respiraste en cada salida.",
+        html.P("Anota tus caminatas, trekkings y trotes, y mira qué aire había el día de cada salida.",
                className="acceso-lema"),
         html.Div([
             html.Button("Entrar", id="bit-tab-entrar", className="seg on", n_clicks=0, type="button"),
@@ -86,7 +87,7 @@ def acceso() -> html.Div:
         ]),
         html.Ul([
             html.Li([icono("calendario"), "Tu racha, tus horas y tus kilómetros de cada mes"]),
-            html.Li([icono("pulmones"), "El MP2,5 que respiraste, con el aire medido cerca del lugar"]),
+            html.Li([icono("pulmones"), "El MP2,5 de ese día, medido o estimado en el lugar"]),
             html.Li([icono("mapa"), "El mapa de los lugares donde sales"]),
         ], className="acceso-puntos"),
     ]))
@@ -102,14 +103,6 @@ def resumen_mes(todos: list[dict], del_mes: list[dict], mes: int) -> html.Div:
         tiempo = f"Promedio de {duracion(r['minutos'] / r['n'])} por salida."
     else:
         salidas = tiempo = f"No registraste salidas en {nombre}."
-    valle = r["pm25"] + r["evitado"]
-    if r["evitado"]:
-        altura = (f"En el fondo del valle (hasta 650 m) habrías respirado unos {cifra(valle, 0)} µg con el mismo aire: "
-                  f"la altura te ahorró un {r['evitado'] / valle * 100:.0f} %, según la estimación.")
-    elif r["n"]:
-        altura = "Ninguna salida del mes pasó de 650 m, la cota desde la que Gale descuenta por altura."
-    else:
-        altura = salidas
     tiles = [
         tile("llama", _plural(racha, "día", "días"), "racha actual",
              f"Días seguidos con al menos una salida hasta hoy (si hoy aún no sales, hasta ayer). "
@@ -120,11 +113,6 @@ def resumen_mes(todos: list[dict], del_mes: list[dict], mes: int) -> html.Div:
         tile("reloj", duracion(r["minutos"]), "en movimiento", tiempo),
         tile("ruta", f"{cifra(r['km'])} km", "recorridos",
              f"Suma de las salidas con distancia anotada: {r['con_km']} de {r['n']}." if r["n"] else salidas),
-        tile("pulmones", f"{cifra(r['pm25'], 0)} µg", "MP2,5 respirado",
-             "Se estima con el aire medido cerca del lugar, el aire que mueves según la actividad y la duración, "
-             "y la altura del lugar."),
-        tile("montana", f"{cifra(r['evitado'], 0)} µg", "menos por la altura", altura,
-             cls="is-activo" if r["evitado"] else ""),
     ]
     return html.Div(tiles, className="mosaico bit-mosaico")
 
@@ -143,7 +131,7 @@ def calendario(regs: list[dict], año: int, mes: int, dia_sel: str | None) -> ht
             cls = "cal-dia" + (" hoy" if f == hoy else "") + (" sel" if iso == dia_sel else "")
             if info:
                 titulo = (f"{fecha_larga(iso).capitalize()}: {_plural(info['n'], 'salida', 'salidas')} · "
-                          f"{duracion(info['min'])} · {cifra(info['pm25'], 0)} µg de MP2,5")
+                          f"{duracion(info['min'])}")
                 celdas.append(html.Button(d, id={"type": "bit-dia", "fecha": iso}, n_clicks=0, type="button",
                                           className=f"{cls} n{min(info['n'], 3)}", title=titulo))
             elif f <= hoy:
@@ -154,30 +142,44 @@ def calendario(regs: list[dict], año: int, mes: int, dia_sel: str | None) -> ht
     return html.Div(celdas, className="cal", role="grid")
 
 
+def _valor_aire(aire: dict | None, titulo: str) -> html.Span:
+    if aire is None:
+        return html.Span("sin dato", className="salida-aire is-vacio", title="Sin dato de aire")
+    return html.Span([html.Span(cifra(aire["pm25"])), html.Small("µg/m³")], className=f"salida-aire {_c(aire['condicion'])}",
+                     title=f"{titulo} · {interp.NOMBRES[aire['condicion']].lower()}"
+                           + (" · estimado por el modelo CAMS" if aire["estimado"] else ""))
+
+
+def _aire_de_la_salida(r: dict, aire: dict | None) -> list:
+    fuente = r.get("fuente_aire")
+    if aire:
+        return [html.P([html.Span(className=f"punto-cond {_c(aire['condicion'])}"),
+                        f" {interp.NOMBRES[aire['condicion']]} · {cifra(aire['pm25'])} µg/m³ de MP2,5"]),
+                html.P(fuente, className="salida-fuente")]
+    if fuente:
+        return [html.P("Sin dato del aire de ese día. Esta salida se registró cuando Gale guardaba la última medición "
+                       "disponible, que podía ser de otro momento:"), html.P(fuente, className="salida-fuente")]
+    return [html.P("Sin dato del aire de ese día.")]
+
+
 def _fila(r: dict) -> html.Details:
     act = r.get("actividad") or "Caminata"
-    pm25 = r.get("pm25_inhalado_ug") or 0.0
-    pct = r.get("pureza_relativa_pct") or 0
-    alt = r.get("altitud_m") or 0
+    aire = bitacora.aire_del_dia(r)
     datos = [fecha_corta(r["fecha"]), duracion(r.get("duracion_min"))]
     if r.get("distancia_km"):
         datos.append(f"{cifra(r['distancia_km'])} km")
-    datos.append(f"{cifra(alt, 0)} m")
+    if r.get("altitud_m"):
+        datos.append(f"{cifra(r['altitud_m'], 0)} m")
     attrs = {"data-id": r["id"], "data-lugar": lugares.codificar({"nombre": r["comuna_lugar"]})}
     coords = bitacora.coordenadas_de(r)
     if coords:
         attrs |= {"data-lat": f"{coords[0]:.5f}", "data-lon": f"{coords[1]:.5f}",
-                  "data-lugar": lugares.codificar({"nombre": r["comuna_lugar"], "lat": coords[0], "lon": coords[1]})}
-    cond = r.get("condicion_aire")
+                  "data-lugar": lugares.codificar(lugares.guardado(r["comuna_lugar"], *coords, r.get("lugar_entero")))}
     detalle = [
         html.P(r["notas"], className="salida-notas") if r.get("notas") else None,
         html.P(f"{fecha_larga(r['fecha']).capitalize()}. {act} de {duracion(r.get('duracion_min'))}"
                + (f", {cifra(r['distancia_km'])} km" if r.get("distancia_km") else "") + "."),
-        html.P(f"Respiraste unos {cifra(pm25)} µg de MP2,5."),
-        html.P(f"A {cifra(alt, 0)} m se estima un {pct:.0f} % menos de MP2,5 que en el fondo del valle."
-               if pct else f"A {cifra(alt, 0)} m: cota de valle, la altura no descuenta nada."),
-        html.P(f"Aire de referencia: {interp.NOMBRES.get(cond, cond or 'sin dato')} · {r.get('fuente_aire') or ''}",
-               className="salida-fuente"),
+        *_aire_de_la_salida(r, aire),
         html.Div([
             html.Button([icono("mapa"), "Ver en el mapa"], className="chip-accion", type="button",
                         **{"data-bit": "ver"}) if coords else None,
@@ -192,8 +194,7 @@ def _fila(r: dict) -> html.Details:
             icono(ICONO_ACTIVIDAD.get(act, "caminar"), "salida-ico"),
             html.Span([html.Span(r["comuna_lugar"], className="salida-lugar"),
                        html.Span(" · ".join(datos), className="salida-datos")], className="salida-txt"),
-            html.Span([html.Span(cifra(pm25)), html.Small("µg")], className=f"salida-dosis {_c(cond)}",
-                      title=f"MP2,5 respirado · aire {interp.NOMBRES.get(cond, cond or 'sin dato').lower()}"),
+            _valor_aire(aire, "MP2,5 del día de la salida"),
         ], className="salida-cab", title="Clic: detalle · clic derecho: opciones"),
         html.Div(detalle, className="salida-cuerpo"),
     ], className="salida", **attrs)
@@ -215,8 +216,8 @@ def lista(regs: list[dict], por_mes: bool, vacio: str) -> html.Div:
 def bienvenida() -> html.Div:
     return html.Div(className="bit-bienvenida", children=[
         html.H3("Registra tu primera salida"),
-        html.P("Elige la actividad, el lugar y cuánto duró. Gale estima el MP2,5 que respiraste con el aire medido "
-               "cerca y descuenta lo que la altura limpia."),
+        html.P("Elige la actividad, el lugar y cuánto duró. Gale guarda con ella el MP2,5 de ese día, medido "
+               "o estimado en el lugar."),
         html.Button([icono("mas"), "Nueva salida", html.Kbd("N")], className="us-btn-primary btn-con-ico",
                     type="button", **{"data-bit": "nueva"}),
         html.P("También puedes hacer clic en un día del calendario o clic derecho en el mapa.", className="bl-note"),
@@ -235,8 +236,8 @@ def activos(filtro: dict, nombres: dict[str, str]) -> list:
 
 def ficha_lugar(p: dict, regs: list[dict]) -> list:
     propias = [r for r in regs if bitacora.clave_lugar(r.get("comuna_lugar")) == p["clave"]]
-    pm25 = sum(r.get("pm25_inhalado_ug") or 0.0 for r in propias)
-    cod = lugares.codificar({"nombre": p["lugar"], "lat": p["lat"], "lon": p["lon"]})
+    pm25 = promedio_pm25(propias)
+    cod = lugares.codificar(lugares.guardado(p["lugar"], p["lat"], p["lon"], p.get("entero")))
     return [
         html.Div([
             html.Div([icono("pin", "ficha-ico"), html.Div([
@@ -246,8 +247,8 @@ def ficha_lugar(p: dict, regs: list[dict]) -> list:
             ])], className="ficha-nombre"),
             boton("cerrar", "Cerrar (Esc)", **{"data-bit": "quitar", "data-filtro": "lugar"}),
         ], className="ficha-cab"),
-        html.Div([html.Span(p["actividades"]), html.Span(f"hasta {cifra(p['altitud'], 0)} m"),
-                  html.Span(f"{cifra(pm25, 0)} µg de MP2,5 en total")], className="ficha-cifras"),
+        html.Div([html.Span(p["actividades"]), html.Span(f"hasta {cifra(p['altitud'], 0)} m") if p["altitud"] else None,
+                  html.Span(f"MP2,5 medido: {cifra(pm25)} µg/m³ en promedio") if pm25 is not None else None], className="ficha-cifras"),
         html.P("La lista de la izquierda muestra solo las salidas de este lugar.", className="bl-note"),
         html.Div([
             html.Button([icono("mas"), "Otra salida aquí"], className="chip-accion is-principal", type="button",
@@ -288,8 +289,8 @@ def formulario() -> html.Div:
                   boton("cerrar", "Cerrar (Esc)", id="bit-form-cerrar", n_clicks=0)], className="hoja-cab"),
         dcc.RadioItems(id="bit-actividad", value="Trekking", className="act-elegir", labelClassName="act-op",
                        options=[{"label": html.Span([icono(ICONO_ACTIVIDAD[a]), html.Span(a)], className="act-cara",
-                                                    title=PERFILES_ACTIVIDAD[a]["descripcion"]), "value": a}
-                                for a in PERFILES_ACTIVIDAD]),
+                                                    title=ACTIVIDADES[a]["descripcion"]), "value": a}
+                                for a in ACTIVIDADES]),
         html.Div(className="campo", children=[
             html.Label("Fecha", className="us-label"),
             html.Div([
@@ -325,20 +326,19 @@ def formulario() -> html.Div:
     ])
 
 
-def estimacion(exp: ResultadoExposicion, aire: dict, fecha: str | None) -> html.Div:
-    chips = [f"{cifra(exp.altitud_m, 0)} m" + (" estimados" if exp.altitud_es_defecto else ""),
-             duracion(exp.duracion_min) + (" según la distancia" if exp.duracion_es_defecto else "")]
-    if exp.pureza_relativa_pct:
-        chips.append(f"−{exp.pureza_relativa_pct} % por la altura")
-    pasado = bool(fecha) and fecha[:10] != hoy_local().isoformat()
+def estimacion(aire: dict | None, ubicado: bool, minutos: float, origen: str | None) -> html.Div:
+    tiempo = html.Div(html.Span(f"{duracion(minutos)} {origen}", className="estim-chip"), className="estim-chips") if origen else None
+    if aire is None:
+        motivo = ("No hay MP2,5 de ese día en este lugar. La salida se guarda igual, sin ese dato." if ubicado else
+                  "No sabemos dónde queda este lugar, así que la salida se guarda sin dato de aire. Para tenerlo, elige el "
+                  "punto en el mapa.")
+        return html.Div([html.P(motivo, className="estim-fuente"), tiempo], className="estim")
     return html.Div(className="estim", children=[
-        html.Div([html.Span(cifra(exp.pm25_inhalado_ug), className="estim-v"),
-                  html.Span("µg de MP2,5", className="estim-u")], className="estim-cifra"),
-        html.Div([html.Span(t, className="estim-chip") for t in chips], className="estim-chips"),
+        html.Div([html.Span(cifra(aire["pm25"]), className="estim-v"),
+                  html.Span("µg/m³ de MP2,5", className="estim-u")], className="estim-cifra"),
         html.P([html.Span(className=f"punto-cond {_c(aire['condicion'])}"),
                 f" {interp.NOMBRES[aire['condicion']]} · {aire['fuente']}"], className="estim-fuente"),
-        html.P("Para una fecha pasada se usa la medición más reciente, no el aire de ese día.",
-               className="estim-aviso") if pasado else None,
+        tiempo,
     ])
 
 
@@ -375,26 +375,24 @@ def _bbox(s: dict) -> str:
 
 
 def aire_ruta(s: dict) -> str:
-    a, e = s["aire"], s["exp"]
-    if e is None:
-        return "Sin mediciones de aire cerca"
-    return f"{interp.NOMBRES.get(a['condicion'], a['condicion'])} · {cifra(e.pm25_efectivo)} µg/m³ en la ruta"
+    a = s["aire"]
+    if a is None:
+        return "Sin datos de MP2,5"
+    return (f"{interp.NOMBRES[a['condicion']]} · {cifra(a['pm25'])} µg/m³ de MP2,5"
+            + (" · aire del modelo CAMS" if a["estimado"] else ""))
 
 
 def _fila_ruta(s: dict, sel: str | None) -> html.Button:
-    e, a = s["exp"], s["aire"]
-    valor = (html.Span([html.Span(cifra(e.pm25_efectivo)), html.Small("µg/m³")],
-                       className=f"salida-dosis {_c(a['condicion'])}",
-                       title=f"MP2,5 estimado en la ruta ahora · {interp.NOMBRES.get(a['condicion'], '').lower()}")
-             if e else html.Span("sin dato", className="salida-dosis"))
+    a = s["aire"]
     donde = " · ".join(filter(None, [s["operador"], s["comuna"]]))
-    datos = " · ".join([_tramo(s), f"↑ {cifra(s['sube_total_m'], 0)} m", duracion(s["minutos"])])
+    datos = " · ".join([_tramo(s), f"↑ {cifra(s['sube_total_m'], 0)} m", duracion(s["minutos"]),
+                        *(["aire del modelo CAMS"] if a and a["estimado"] else [])])
     return html.Button([
         icono(ICONO_ACTIVIDAD.get(s["actividad"], "montana"), "salida-ico"),
         html.Span([html.Span(s["nombre"], className="salida-lugar"),
                    html.Span(donde, className="salida-datos") if donde else None,
                    html.Span(datos, className="salida-datos")], className="salida-txt"),
-        valor,
+        _valor_aire(a, "MP2,5 de las últimas 24 h junto al inicio"),
     ], className="ruta" + (" sel" if s["id"] == sel else ""), type="button",
         title=f"{s['nombre']}: ver en el mapa", **{"data-bit": "ruta", "data-ruta": s["id"], "data-bbox": _bbox(s)})
 
@@ -415,25 +413,20 @@ def rutas_lista(sugeridas: list[dict], sel: str | None, dur: str) -> list:
 
 
 def ficha_ruta(s: dict) -> list:
-    e, a = s["exp"], s["aire"]
+    a = s["aire"]
     lat, lon = s["inicio"]
     campos = {"data-lugar": lugares.codificar({"nombre": s["nombre"], "lat": lat, "lon": lon}),
               "data-actividad": s["actividad"], "data-duracion": str(s["minutos"]), "data-distancia": str(s["km"]),
               "data-altitud": str(s["cota_max"])}
     donde = " · ".join(filter(None, [s["operador"], s["comuna"]]))
-    estimacion = []
-    if e:
-        estimacion = [
+    if a:
+        aire = [
             html.P([html.Span(className=f"punto-cond {_c(a['condicion'])}"),
                     f" {aire_ruta(s)}"], className="ruta-aire"),
-            html.P(f"Respirarías unos {cifra(e.pm25_inhalado_ug, 0)} µg de MP2,5 "
-                   f"({s['actividad'].lower()} de {duracion(s['minutos'])}). "
-                   + (f"A {cifra(s['cota_max'], 0)} m se estima un {e.pureza_relativa_pct} % menos que en el valle."
-                      if e.pureza_relativa_pct else "La ruta no sube de 650 m: la altura no descuenta nada.")),
             html.P(a["fuente"], className="salida-fuente"),
         ]
     else:
-        estimacion = [html.P("No hay mediciones de aire cerca del inicio: no se puede estimar.")]
+        aire = [html.P("No hay MP2,5 para el inicio de la ruta.")]
     return [
         html.Div([
             html.Div([icono("ruta", "ficha-ico"), html.Div([
@@ -445,7 +438,7 @@ def ficha_ruta(s: dict) -> list:
         html.Div([html.Span(_tramo(s)), html.Span(f"↑ {cifra(s['sube_total_m'], 0)} m"),
                   html.Span(f"~{duracion(s['minutos'])}"),
                   html.Span(f"{cifra(s['cota_min'], 0)}–{cifra(s['cota_max'], 0)} m")], className="ficha-cifras"),
-        html.Div(estimacion, className="ruta-estim"),
+        html.Div(aire, className="ruta-estim"),
         html.Div([
             html.Button([icono("mas"), "Registrar esta salida"], className="chip-accion is-principal", type="button",
                         title="Abre el formulario con la ruta, la duración, la distancia y la altura",
@@ -455,7 +448,8 @@ def ficha_ruta(s: dict) -> list:
             html.A([icono("externo"), "OpenStreetMap"], href=s["osm"], target="_blank", rel="noopener",
                    className="chip-accion"),
         ], className="ficha-acciones"),
-        html.P("Duración con la regla de Naismith. El aire es el de ahora, no el del día en que vayas.",
+        html.P("Duración con la regla de Naismith. El aire es el de las últimas 24 h junto al inicio: arriba puede ser distinto."
+               " Al registrarla se guarda el del día de la salida.",
                className="bl-note"),
     ]
 
@@ -477,7 +471,7 @@ def _seccion(titulo: str, *hijos, extra: str | None = None) -> html.Section:
 
 
 def _condiciones(res: dict) -> html.Section:
-    total = res["n"]
+    total, con_dato = res["n"], res["n"] - res["sin_condicion"]
     limpio = dict(res["condiciones"]).get("Bueno", 0)
     filas = res["condiciones"] + ([("sin dato", res["sin_condicion"])] if res["sin_condicion"] else [])
     segmentos = [html.Span(className=f"seg-c {_c(c) if c != 'sin dato' else ''}", style={"flexGrow": n},
@@ -488,7 +482,7 @@ def _condiciones(res: dict) -> html.Section:
                for c, n in filas]
     return _seccion("Con qué aire saliste", html.Div(segmentos, className="barra-seg"),
                     html.Ul(leyenda, className="ley-lista ley-cond"),
-                    extra=f"{limpio} de {total} con aire limpio")
+                    extra=f"{limpio} de {con_dato} con aire bueno" if con_dato else None)
 
 
 def _actividades(res: dict) -> html.Section:
@@ -505,12 +499,11 @@ def _guia(res: dict) -> html.Section | None:
         return None
     escala = max(2 * GUIA_PM25, c * 1.25)
     fuera = res["n"] - res["con_pm25"]
-    nota = ("Promedio de la medición horaria de MP2,5 en la estación más cercana al registrar cada salida, ponderado "
-            "por su duración. La guía de la OMS (2021) se refiere al promedio de 24 h, así que la comparación es "
-            "aproximada.")
+    nota = ("Promedio del MP2,5 que midió la estación el día de cada salida, ponderado por su duración. Son promedios "
+            "de un día, no el aire de las horas en que saliste.")
     if fuera:
-        nota += (" Una salida no tiene la medición guardada y no entra en el promedio." if fuera == 1 else
-                 f" {fuera} salidas no tienen la medición guardada y no entran en el promedio.")
+        nota += (" Una salida no tiene medición de ese día y no entra en el promedio." if fuera == 1 else
+                 f" {fuera} salidas no tienen medición de ese día y no entran en el promedio.")
     return _seccion(
         "Frente a la guía de la OMS",
         html.Div([html.Span(className="guia-v", style={"width": f"{c / escala * 100:.1f}%"}),
@@ -526,7 +519,7 @@ def _meses(res: dict, año: int, mes: int) -> html.Section:
     titulo = "MP2,5 de tus salidas, últimos 6 meses"
     valores = [m["pm25"] for m in res["meses"] if m["pm25"] is not None]
     if not valores:
-        return _seccion(titulo, html.P("Ninguna salida de estos meses tiene guardada la medición de MP2,5.",
+        return _seccion(titulo, html.P("Ninguna salida de estos meses tiene MP2,5 medido ese día.",
                                        className="aire-nota"))
     escala = max(*valores, GUIA_PM25) * 1.15
     cifras, pistas, nombres = [], [], []
@@ -558,8 +551,10 @@ def tu_aire(res: dict, año: int, mes: int) -> list:
     bloques.append(_meses(res, año, mes))
     bloques.append(html.Details([
         html.Summary("Cómo se calcula", className="sec-cab"),
-        html.P("Cada salida guarda la medición horaria de MP2,5 de la estación SINCA más cercana al lugar en el momento "
-               "de registrarla, y la condición que resulta de aplicarle los tramos GEC. En una salida con fecha pasada, "
-               "esa medición es la del momento del registro.", className="sec-cuerpo aire-nota"),
+        html.P("Cada salida guarda el MP2,5 de la estación SINCA más cercana, hasta 25 km. Si la registras el mismo día es el "
+               "promedio de 24 h de ese momento, igual que en Inicio; si la registras después, el promedio de 24 h "
+               f"con que cerró el día de la salida, con al menos {MIN_HORAS} horas de ese día. La condición resulta de aplicarle los tramos GEC, junto con el "
+               "MP10. Sin estación se usa la estimación del modelo CAMS, que cuenta para la condición pero no para el "
+               "MP2,5 medido. Si tampoco la hay, la salida queda sin dato.", className="sec-cuerpo aire-nota"),
     ], className="sec"))
     return bloques

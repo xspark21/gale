@@ -1,4 +1,4 @@
-/* Los colores de condición (--c-*) los inyecta main.py desde src/ui/tema.py. */
+/* Los colores de condición (--c-*) y de temperatura (--t-*) los inyecta main.py desde src/ui/tema.py. */
 @font-face {
   font-family: "Inter";
   src: url("../fonts/inter.woff2") format("woff2");

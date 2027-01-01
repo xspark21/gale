@@ -13,10 +13,8 @@ from datetime import date, datetime, timedelta, timezone
 from src.datos import almacen, simulacion
 from src.datos.geo import compacto
 from src.dominio import lugares
-from src.dominio.exposicion import PERFILES_ACTIVIDAD, estimar_exposicion
+from src.dominio.actividades import ACTIVIDADES, duracion
 from src.dominio.hora import hoy_local
-
-ACTIVIDADES = tuple(PERFILES_ACTIVIDAD.keys())
 
 
 def _hash_password(password: str, salt_hex: str | None = None) -> tuple[str, str]:
@@ -114,13 +112,12 @@ def agregar_registro(
     duracion_min: float | None = None,
     distancia_km: float | None = None,
     altitud_m: float | None = None,
-    pm25_ref: float,
-    pm10_ref: float,
-    condicion_ref: str,
-    fuente_aire: str,
+    aire: dict | None = None,
     lat: float | None = None,
     lon: float | None = None,
+    lugar_entero: bool = False,
 ) -> tuple[bool, str]:
+    """`aire` es el de `aire_lugar.aire_en` en la fecha de la salida; sin él se guarda igual, sin dato."""
     u = (usuario or "").strip().lower()
     lugar = (comuna_lugar or "").strip()
     act = actividad if actividad in ACTIVIDADES else "Caminata"
@@ -138,17 +135,6 @@ def agregar_registro(
     if dia > hoy_local():
         return False, "La fecha no puede ser futura."
 
-    exp = estimar_exposicion(
-        actividad=act,
-        pm25_base=float(pm25_ref),
-        pm10_base=float(pm10_ref),
-        condicion=condicion_ref,
-        duracion_min=float(duracion_min) if duracion_min else None,
-        distancia_km=float(distancia_km) if distancia_km else None,
-        altitud_m=float(altitud_m) if altitud_m else None,
-        comuna_lugar=lugar,
-    )
-
     registro = {
         "id": uuid.uuid4().hex[:10],
         "usuario": u,
@@ -156,18 +142,17 @@ def agregar_registro(
         "actividad": act,
         "comuna_lugar": lugar,
         "notas": (notas or "").strip(),
-        "duracion_min": exp.duracion_min,
+        "duracion_min": duracion(act, duracion_min, distancia_km)[0],
         "distancia_km": float(distancia_km) if distancia_km else None,
-        "altitud_m": exp.altitud_m,
-        "pureza_relativa_pct": exp.pureza_relativa_pct,
-        "pm25_inhalado_ug": exp.pm25_inhalado_ug,
-        "pm10_inhalado_ug": exp.pm10_inhalado_ug,
-        "pm25_aire": exp.pm25_base,
-        "condicion_aire": condicion_ref,
-        "fuente_aire": fuente_aire,
+        "altitud_m": float(altitud_m) if altitud_m else None,
+        "pm25_aire": aire["pm25"] if aire else None,
+        "condicion_aire": aire["condicion"] if aire else None,
+        "fuente_aire": aire["fuente"] if aire else None,
+        "aire_origen": ("estimado" if aire["estimado"] else "medido") if aire else None,
         "creado": datetime.now(timezone.utc).isoformat(),
         "lat": None,
         "lon": None,
+        "lugar_entero": int(lugar_entero),
     }
 
     try:
@@ -180,7 +165,7 @@ def agregar_registro(
     try:
         with almacen.conexion() as con:
             con.execute(f"INSERT INTO salidas ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                        [registro[c] for c in cols])
+                        [registro.get(c) for c in cols])
     except sqlite3.IntegrityError:
         return False, "Tu sesión ya no es válida. Vuelve a iniciar sesión."
     return True, registro["id"]
@@ -221,10 +206,12 @@ def clave_lugar(nombre: str | None) -> str:
     return compacto(nombre or "")
 
 
-def evitado_ug(r: dict) -> float:
-    """MP2,5 que la altura descontó: lo que se habría inhalado en el valle menos lo inhalado."""
-    p, u = r.get("pureza_relativa_pct") or 0.0, r.get("pm25_inhalado_ug") or 0.0
-    return u * p / (100.0 - p) if 0 < p < 100 else 0.0
+def aire_del_dia(r: dict) -> dict | None:
+    """{pm25, condicion, estimado}; None sin dato o si es de antes de `aire_origen`, cuando se guardaba la medición
+    horaria del momento del registro, que podía ser de otro día."""
+    if not r.get("aire_origen") or r.get("pm25_aire") is None:
+        return None
+    return {"pm25": r["pm25_aire"], "condicion": r["condicion_aire"], "estimado": r["aire_origen"] == "estimado"}
 
 
 def del_mes(regs: list[dict], año: int, mes: int) -> list[dict]:
@@ -233,11 +220,10 @@ def del_mes(regs: list[dict], año: int, mes: int) -> list[dict]:
 
 
 def datos_calendario(regs: list[dict], año: int, mes: int) -> dict[int, dict]:
-    dias: dict[int, dict] = defaultdict(lambda: {"n": 0, "pm25": 0.0, "km": 0.0, "min": 0.0})
+    dias: dict[int, dict] = defaultdict(lambda: {"n": 0, "km": 0.0, "min": 0.0})
     for r in del_mes(regs, año, mes):
         d = dias[int(r["fecha"][8:10])]
         d["n"] += 1
-        d["pm25"] += r.get("pm25_inhalado_ug") or 0.0
         d["km"] += r.get("distancia_km") or 0.0
         d["min"] += r.get("duracion_min") or 0.0
     return dict(dias)
@@ -280,15 +266,12 @@ def mejor_racha(regs: list[dict]) -> int:
 
 def resumen(regs: list[dict]) -> dict:
     con_km = [r["distancia_km"] for r in regs if r.get("distancia_km")]
-    pm25 = sum(r.get("pm25_inhalado_ug") or 0.0 for r in regs)
     return {
         "n": len(regs),
         "dias": len(_fechas(regs)),
         "minutos": sum(r.get("duracion_min") or 0.0 for r in regs),
         "km": sum(con_km),
         "con_km": len(con_km),
-        "pm25": pm25,
-        "evitado": sum(evitado_ug(r) for r in regs),
         "actividades": Counter(r.get("actividad") for r in regs),
     }
 
@@ -311,11 +294,10 @@ def lugares_registrados(regs: list[dict]) -> tuple[list[dict], list[str]]:
             continue
         p = agrupado.setdefault(clave_lugar(lugar), {
             "clave": clave_lugar(lugar), "lugar": lugar, "lat": coords[0], "lon": coords[1],
-            "visitas": 0, "ultima": r.get("fecha", ""), "actividades": set(), "pm25": 0.0, "altitud": 0.0,
+            "entero": r.get("lugar_entero"), "visitas": 0, "ultima": r.get("fecha", ""), "actividades": set(), "altitud": 0.0,
         })
         p["visitas"] += 1
         p["actividades"].add(r.get("actividad", ""))
-        p["pm25"] += r.get("pm25_inhalado_ug") or 0.0
         p["altitud"] = max(p["altitud"], r.get("altitud_m") or 0.0)
         p["ultima"] = max(p["ultima"], r.get("fecha", ""))
     puntos = [{**p, "actividades": ", ".join(sorted(p["actividades"]))} for p in agrupado.values()]

@@ -1,54 +1,63 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 
-import numpy as np
+import pandas as pd
 
-from src.datos import series
-from src.datos.geo import haversine_km
+from src.dominio import clima_comunal, comuna
 from src.dominio.gec import clasificar
+from src.dominio.hora import ahora_local, hoy_local, inicio_dia
+from src.dominio.lugares import PAIS
 
 log = logging.getLogger(__name__)
 
-PM10_SOBRE_PM25 = 135.0 / 55.0
-MAX_KM = 150.0
+HORAS_MADRUGADA = 6  # recién empezado el día, la última medición todavía es de ayer
 
 
-def region_del_lugar(lat: float, lon: float) -> str | None:
-    cat = series.catalogo().dropna(subset=["lat", "lon"])
-    d = haversine_km(lat, lon, cat["lat"].to_numpy(float), cat["lon"].to_numpy(float))
-    i = int(np.nanargmin(d))
-    return str(cat.iloc[i]["region"]) if d[i] <= MAX_KM else None
+def _vigentes(filas: pd.DataFrame, hoy: date) -> pd.DataFrame:
+    if filas.empty:
+        return filas
+    desde = min(inicio_dia(hoy), pd.Timestamp(ahora_local()).tz_convert("UTC").floor("h") - pd.Timedelta(hours=HORAS_MADRUGADA))
+    return filas[filas["timestamp"] >= desde]
 
 
-def aire_en(coords: tuple[float, float] | None, region_respaldo: str) -> dict | None:
-    """Sin coordenadas usa la estación con el MP2,5 mediano de la región."""
+def _medido(fila, km: float, desde: str, dia: date | None) -> dict:
+    partes = [f"{fila['region'].strip()} · Estación {fila['estacion']}"]
+    if km >= 1:
+        partes.append(f"a {km:.0f} km del {desde}")
+    partes.append(f"promedio del {dia:%d-%m}" if dia else f"promedio de 24 h hasta el {fila['timestamp']:%d-%m %H:%M}")
+    return _aire(fila["pm25_24"], fila["pm10_24"], partes)
+
+
+def _aire(pm25: float, pm10: float, partes: list[str], estimado: bool = False) -> dict:
+    return {"pm25": float(pm25), "condicion": clasificar(float(pm10), float(pm25)).condicion, "fuente": " · ".join(partes),
+            "estimado": estimado}
+
+
+def aire_en(coords: tuple[float, float] | None, comuna_entera: str | None = None, dia: date | None = None) -> dict | None:
+    """Medido o estimado con la regla de `comuna.estacion_de`; None sin ubicación o si no hay ninguno.
+
+    Hoy es el promedio de 24 h que muestra Inicio; en un `dia` pasado, el promedio de ese día. `comuna_entera` va solo si
+    se eligió la comuna por su nombre: un punto, aunque esté en su centro, no hereda una estación lejana.
+    """
+    hoy = hoy_local()
+    if not coords or (dia and dia > hoy):
+        return None
+    pasado = dia if dia and dia != hoy else None
     try:
-        region = (region_del_lugar(*coords) if coords else None) or region_respaldo
-        filas = series.latest_rows(series.current_data(region))
-        filas = filas[filas["pm25"].notna()]
-        if filas.empty:
+        filas = comuna.estaciones_dia(pasado) if pasado else _vigentes(comuna.estaciones_region(PAIS), hoy)
+        hallada = comuna.estacion_de(filas, *coords, comuna_entera)
+        if hallada:
+            return _medido(filas.iloc[hallada[0]], hallada[1], "centro de la comuna" if comuna_entera else "lugar", pasado)
+        nombre = comuna_entera or comuna.junto_a(*coords)
+        if nombre is None:
             return None
-
-        km = None
-        if coords:
-            d = haversine_km(coords[0], coords[1], filas["lat"].to_numpy(float), filas["lon"].to_numpy(float))
-            i = int(np.nanargmin(d))
-            fila, km = filas.iloc[i], float(d[i])
-        else:
-            fila = filas.iloc[int((filas["pm25"] - filas["pm25"].median()).abs().to_numpy().argmin())]
-
-        pm25 = float(fila["pm25"])
-        pm10_estimado = bool(np.isnan(fila["pm10"]))
-        pm10 = pm25 * PM10_SOBRE_PM25 if pm10_estimado else float(fila["pm10"])
-
-        partes = [f"{region} · Estación {fila['estacion']}"]
-        if km is not None and km >= 1:
-            partes.append(f"a {km:.0f} km del lugar")
-        partes.append(f"medición {fila['timestamp']:%d-%m %H:%M}")
-        if pm10_estimado:
-            partes.append("MP10 estimado")
-        return {"pm25": pm25, "pm10": pm10, "condicion": clasificar(pm10, pm25).condicion, "fuente": " · ".join(partes)}
+        est = clima_comunal.aire_dia(nombre, pasado) if pasado else clima_comunal.aire_24h(nombre)
+        if est is None:
+            return None
+        cuando = f"promedio del {pasado:%d-%m}" if pasado else "promedio de 24 h"
+        return _aire(est["pm25"], est["pm10"], [nombre, f"estimado por el modelo CAMS, {cuando}"], True)
     except Exception:
-        log.exception("No se pudo obtener el aire del lugar (%s, %s)", coords, region_respaldo)
+        log.exception("No se pudo obtener el aire del lugar %s", coords)
         return None

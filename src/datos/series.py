@@ -35,7 +35,6 @@ def _normalizar(raw: pd.DataFrame) -> pd.DataFrame:
         if c not in raw:
             raw[c] = np.nan
 
-    # cada serie termina en su último MP2,5: así «ahora» siempre tiene dato
     ult = raw.loc[raw["pm25"].notna()].groupby("key")["hora"].max()
     if ult.empty:
         raise RuntimeError("La base de observaciones no tiene ningún MP2,5. Vuelve a correr:  make datos")
@@ -43,7 +42,8 @@ def _normalizar(raw: pd.DataFrame) -> pd.DataFrame:
     if len(vigentes) < len(ult):
         log.info("%d estaciones sin MP2,5 en las últimas %d h: no se muestran", len(ult) - len(vigentes), MAX_PM25_AGE_H)
     fin = raw["key"].map(vigentes)
-    raw = raw[(raw["hora"] <= fin) & (raw["hora"] > fin - pd.Timedelta(hours=SERIES_HOURS))]
+    # sin cortar en el último MP2,5: el MP10 y los gases de una hora pueden publicarse antes que él
+    raw = raw[raw["hora"] > fin - pd.Timedelta(hours=SERIES_HOURS)]
 
     nombres = raw.drop_duplicates("key").set_index("key")["estacion"]
     dup = nombres.duplicated(keep=False)
@@ -53,7 +53,7 @@ def _normalizar(raw: pd.DataFrame) -> pd.DataFrame:
     raw[_METEO] = raw.groupby("key")[_METEO].transform(lambda x: x.interpolate(limit=MAX_HUECO_METEO_H, limit_direction="both"))
 
     df = pd.DataFrame({
-        "timestamp": raw["hora"], "estacion": raw["estacion"], "region": raw["region"], "comuna": raw["comuna"],
+        "key": raw["key"], "timestamp": raw["hora"], "estacion": raw["estacion"], "region": raw["region"], "comuna": raw["comuna"],
         "lat": raw["lat"], "lon": raw["lon"],
         "temp": raw["T"], "humedad": raw["RH"], "viento": raw["ws"] * 3.6, "viento_dir": raw["wd"],
         "precip": raw["precip"], "presion": raw["pres"],
@@ -97,22 +97,16 @@ def region_por_defecto() -> str:
     return rm[0] if rm else catalogo()["region"].value_counts().idxmax()
 
 
-def default_station_for(region: str | None = None) -> str:
+def default_station_for(region: str) -> str | None:
     cat = catalogo()
-    sub = cat[cat["region"] == (region or region_por_defecto())]
-    return (sub if not sub.empty else cat)["estacion"].iloc[0]
+    sub = cat[cat["region"] == region]
+    return None if sub.empty else sub["estacion"].iloc[0]
 
 
-def serie_de(df: pd.DataFrame, estacion: str | None, region: str) -> tuple[str, pd.DataFrame]:
-    if estacion not in set(df["estacion"]):
-        estacion = default_station_for(region)
-    return estacion, df[df["estacion"] == estacion]
-
-
-def current_data(region: str | None = None) -> pd.DataFrame:
+def current_data(region: str | None) -> pd.DataFrame:
+    """Vacío si la región no tiene mediciones: nunca las de otra."""
     obs = observaciones()
-    sub = obs[obs["region"] == region]
-    return (sub if not sub.empty else obs[obs["region"] == region_por_defecto()]).reset_index(drop=True)
+    return obs[obs["region"] == region].reset_index(drop=True)
 
 
 def latest_rows(df: pd.DataFrame) -> pd.DataFrame:

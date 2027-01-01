@@ -87,12 +87,38 @@ def _indice() -> tuple:
     return tuple(out)
 
 
+def anillos(claves: frozenset[str]) -> list[np.ndarray]:
+    """Todos los bordes (lon, lat) de esas comunas, incluidos los de sus agujeros."""
+    return [a for k, *_, partes in _indice() if k in claves for parte in partes for a in parte]
+
+
 def _dentro(x: float, y: float, anillo: np.ndarray) -> bool:
     xi, yi = anillo[:, 0], anillo[:, 1]
     xj, yj = np.roll(xi, 1), np.roll(yi, 1)
     with np.errstate(divide="ignore", invalid="ignore"):
         cruza = ((yi > y) != (yj > y)) & (x < (xj - xi) * (y - yi) / (yj - yi) + xi)
     return bool(np.count_nonzero(cruza) % 2)
+
+
+def _km_al_borde(lat: float, lon: float, anillo: np.ndarray) -> float:
+    escala = np.array([111.2 * np.cos(np.radians(lat)), 111.2])
+    a = (anillo - (lon, lat)) * escala
+    ab = np.roll(a, -1, axis=0) - a
+    largo2 = (ab**2).sum(axis=1)
+    t = np.clip(-(a * ab).sum(axis=1) / np.where(largo2 > 0, largo2, 1), 0, 1)
+    return float(np.hypot(*(a + t[:, None] * ab).T).min())
+
+
+def comuna_junto_a(lat: float, lon: float, km: float) -> str | None:
+    """La comuna que contiene el punto o, si cae fuera de todas, la de borde más cercano a no más de `km`."""
+    dentro = comuna_en(lat, lon)
+    if dentro:
+        return dentro
+    margen_lat, margen_lon = km / 111.2, km / (111.2 * np.cos(np.radians(lat)))
+    cerca = [(min(_km_al_borde(lat, lon, anillos[0]) for anillos in partes), k)
+             for k, x0, y0, x1, y1, partes in _indice()
+             if x0 - margen_lon <= lon <= x1 + margen_lon and y0 - margen_lat <= lat <= y1 + margen_lat]
+    return min(cerca)[1] if cerca and min(cerca)[0] <= km else None
 
 
 def comuna_en(lat: float, lon: float) -> str | None:

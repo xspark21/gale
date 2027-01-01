@@ -8,7 +8,7 @@ import pytest
 
 from scripts import datos, salud
 from src.datos import observaciones, pronostico
-from src.dominio.hora import ahora_local
+from src.dominio.hora import TZ_LOCAL, ahora_local
 
 SINCA = [{
     "key": "1", "nombre": "Parque O'Higgins", "comuna": "Santiago", "region": "RM", "latitud": -33.46, "longitud": -70.66,
@@ -72,6 +72,7 @@ def estado(tmp_path, monkeypatch):
     fila = pd.DataFrame({"comuna": ["Santiago"], "hora": [pd.Timestamp("2026-12-01")], "T": [20.0], "pm25": [8.0]})
     pronostico.guardar_clima(fila)
     pronostico.guardar_aire(fila)
+    pronostico.guardar_rejilla(fila.rename(columns={"comuna": "punto"}))
     monkeypatch.setattr(datos, "DESCARGAS_JSONL", jsonl)
     monkeypatch.setattr(salud, "DESCARGAS_JSONL", jsonl)
     return jsonl
@@ -112,9 +113,9 @@ def test_salud_avisa_si_el_pronostico_esta_viejo(estado, monkeypatch):
     _corrida(estado)
     ahora = datos.time.time()
     monkeypatch.setattr(pronostico.time, "time", lambda: ahora + 13 * 3600)
-    assert [p[:13] for p in salud.problemas(6, 3)] == ["El pronóstico"]
+    assert [p[:14] for p in salud.problemas(6, 3)] == ["El pronóstico ", "La temperatura"]
     monkeypatch.setattr(pronostico.time, "time", lambda: ahora + 25 * 3600)
-    assert len(salud.problemas(6, 3)) == 2
+    assert len(salud.problemas(6, 3)) == 3
 
 
 def _utc(dia, hora, minuto=0):
@@ -130,6 +131,7 @@ def pedidos(estado, monkeypatch):
     fila = pd.DataFrame({"comuna": ["Santiago"], "hora": [pd.Timestamp("2026-12-02")], "T": [21.0], "pm25": [9.0]})
     monkeypatch.setattr(datos, "clima_comunas", pide("clima", fila))
     monkeypatch.setattr(datos, "aire_comunas", pide("aire", fila))
+    monkeypatch.setattr(datos, "clima_rejilla", pide("rejilla", fila.rename(columns={"comuna": "punto"})))
     return hechos
 
 
@@ -145,7 +147,7 @@ def test_cada_fuente_se_pide_una_vez_por_turno(pedidos, monkeypatch):
         datos._pronostico({}, forzar=h == 24)
         por_hora[h - 24] = list(pedidos)
     assert {h: p for h, p in por_hora.items() if p and h} == {
-        1: ["clima", "aire"], 7: ["clima"], 13: ["clima", "aire"], 19: ["clima"]}
+        1: ["clima", "aire", "rejilla"], 7: ["clima", "rejilla"], 13: ["clima", "aire", "rejilla"], 19: ["clima", "rejilla"]}
 
 
 def test_el_aire_espera_a_que_el_clima_este_vigente(pedidos, monkeypatch):
@@ -156,7 +158,7 @@ def test_el_aire_espera_a_que_el_clima_este_vigente(pedidos, monkeypatch):
     _a_las(monkeypatch, _utc(21, 14))
     metricas = {}
     datos._pronostico(metricas)
-    assert pedidos == [] and "SinCupo" in metricas["clima_error"]
+    assert pedidos == ["rejilla"] and "SinCupo" in metricas["clima_error"]
 
 
 def test_si_falla_el_pronostico_la_descarga_no_cae(estado, monkeypatch):
@@ -177,9 +179,10 @@ def test_el_aire_del_modelo_pasa_a_ppb(monkeypatch):
 
 
 def test_sin_open_meteo_usa_el_clima_descargado_y_conserva_el_anterior(estado, monkeypatch):
-    horas = pd.to_datetime(["2026-12-01 10:00", "2026-12-01 12:00"])
+    # las 10:00 y las 12:00 de SINCA son las 11:00 y las 13:00 de Chile en verano: el clima de las 10:00 no les toca
+    otra, *horas = pd.to_datetime(["2026-12-01 10:00", "2026-12-01 11:00", "2026-12-01 13:00"])
     monkeypatch.setattr(datos, "descargar_sinca", lambda: SINCA)
-    monkeypatch.setattr(datos, "clima_estaciones", lambda _: pd.DataFrame({"key": "1", "hora": horas, "T": [18.0, 21.0]}))
+    monkeypatch.setattr(datos, "clima_estaciones", lambda _: pd.DataFrame({"key": "1", "hora": [otra, *horas], "T": [5.0, 18.0, 21.0]}))
     assert datos._observaciones({}, forzar=True)
 
     def sin_cupo(_):
@@ -190,6 +193,7 @@ def test_sin_open_meteo_usa_el_clima_descargado_y_conserva_el_anterior(estado, m
     assert datos._observaciones(metricas, forzar=True)
     assert metricas["ok"] and "SinCupo" in metricas["estaciones_error"]
     df = observaciones.antes_del_ultimo_mp25(24).set_index("hora")
-    assert df.loc[horas[0], "T"] == 18.0 and df.loc[horas[0], "pm25"] == 10.0
+    once = horas[0].tz_localize(TZ_LOCAL)
+    assert df.loc[once, "T"] == 18.0 and df.loc[once, "pm25"] == 10.0
     with observaciones._conectar() as con:
         assert con.execute("SELECT T FROM observaciones WHERE hora LIKE '%12:00:00'").fetchone()[0] == 22.0

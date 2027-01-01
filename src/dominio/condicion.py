@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from src.datos.series import current_data, serie_de
+import pandas as pd
+
 from src.dominio import gec
-from src.dominio.hora import TZ_LOCAL, hoy_local
+from src.dominio.hora import hoy_local
 
 _DIAS = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 
@@ -17,7 +18,6 @@ class Dia:
     medido: datetime
     pm10: float
     pm25: float
-    n_horas: int
 
     @property
     def clas(self) -> gec.Clasificacion:
@@ -30,22 +30,7 @@ class Dia:
         return f"{nombre} {d:%d/%m}"
 
 
-def condicion_de_region(region: str, estacion: str | None = None) -> Dia:
-    df = current_data(region)
-    if df.empty:
-        raise ValueError(f"Sin datos para {region}.")
-    estacion, serie = serie_de(df, estacion, region)
-    serie = serie.sort_values("timestamp")
-    if serie.empty:
-        raise ValueError(f"Sin mediciones de estación en {region}.")
-
-    fila = serie.iloc[-1]
-    g = gec.condiciones_24h(serie).iloc[0]
-    medido = fila["timestamp"].to_pydatetime()
-    if medido.tzinfo is None:  # las observaciones traen hora de Chile sin zona
-        medido = medido.replace(tzinfo=TZ_LOCAL)
-
-    return Dia(
-        region=region, estacion=estacion, medido=medido,
-        pm10=float(g["pm10"]), pm25=float(g["pm25"]), n_horas=int(g["n_horas"]),
-    )
+def dia_de(fila: pd.Series) -> Dia:
+    """De una fila de `comuna.estaciones_region`, sin volver a leer: la estación, su hora y su promedio van juntos."""
+    return Dia(region=fila["region"], estacion=fila["estacion"], medido=fila["timestamp"].to_pydatetime(),
+               pm10=float(fila["pm10_24"]), pm25=float(fila["pm25_24"]))

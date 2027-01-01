@@ -11,8 +11,8 @@ from urllib.parse import urlencode
 import numpy as np
 import pandas as pd
 
-from src.datos import geo, observaciones, pronostico
-from src.dominio.hora import ahora_local
+from src.datos import geo, observaciones, pronostico, relieve
+from src.dominio.hora import TZ_LOCAL, TZ_SINCA, ahora_local
 from src.paths import DESCARGAS_JSONL
 from src.registro import configurar
 
@@ -97,7 +97,7 @@ def sinca_a_df(datos: list[dict]) -> pd.DataFrame:
     df = df[df["code"].isin(CODIGOS)].copy()
     if not df["code"].isin(["PM10", "PM25"]).any():
         raise RuntimeError("SINCA no devolvió mediciones de PM10/PM2,5 en realtime.")
-    df["hora"] = pd.to_datetime(df["hora"])
+    df["hora"] = pd.to_datetime(df["hora"]).dt.tz_localize(TZ_SINCA)
     crudo = pd.to_numeric(df["valor"], errors="coerce")
     df["valor"] = crudo.where(crudo >= DESFASE_SINCA) - DESFASE_SINCA
     meta = ["key", "estacion", "comuna", "region", "lat", "lon"]
@@ -166,6 +166,11 @@ def clima_comunas() -> pd.DataFrame:
     ).rename(columns=NOMBRES)
 
 
+def clima_rejilla() -> pd.DataFrame:
+    sitios = list(relieve.rejilla()[["punto", "lat", "lon"]].itertuples(index=False, name=None))
+    return _por_ubicacion(sitios, "punto", OPEN_METEO_URL, hourly="temperature_2m").rename(columns=NOMBRES)
+
+
 def aire_comunas() -> pd.DataFrame:
     m = _por_ubicacion(_comunas(), "comuna", AIRE_URL, hourly="pm2_5,pm10,ozone,nitrogen_dioxide").rename(columns=NOMBRES)
     for gas, factor in PPB_POR_UG.items():
@@ -202,7 +207,9 @@ def _renovar(fuente: str, turnos: tuple[float, ...], bajar, guardar, metricas: d
 
 
 def _con_meteorologia(aire: pd.DataFrame) -> pd.DataFrame:
-    return aire.astype({"key": str}).merge(pronostico.de_estaciones(aire["hora"].min()), on=["key", "hora"], how="left")
+    chile = aire["hora"].dt.tz_convert(TZ_LOCAL).dt.tz_localize(None)
+    meteo = pronostico.de_estaciones(chile.min()).rename(columns={"hora": "chile"})
+    return aire.astype({"key": str}).assign(chile=chile).merge(meteo, on=["key", "chile"], how="left").drop(columns="chile")
 
 
 def _observaciones(metricas: dict, forzar: bool = False) -> bool:
@@ -228,6 +235,8 @@ def _pronostico(metricas: dict, forzar: bool = False) -> None:
     # el aire se guarda sobre las horas del clima: con uno atrasado, los días nuevos quedarían sin aire hasta el otro turno
     if _vigente("clima", TURNOS_CLIMA):
         _renovar("aire", TURNOS_AIRE, aire_comunas, pronostico.guardar_aire, metricas, forzar)
+    # al final: con las anteriores puede pasar las 600 ubicaciones por minuto que acepta Open-Meteo y tener que esperar
+    _renovar("rejilla", TURNOS_CLIMA, clima_rejilla, pronostico.guardar_rejilla, metricas, forzar)
 
 
 def main(argv: list[str] | None = None) -> int:

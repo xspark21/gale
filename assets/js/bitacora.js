@@ -202,14 +202,14 @@
   function menuSalida(x, y, s) {
     var lugar = s.querySelector(".salida-lugar").textContent;
     var datos = s.querySelector(".salida-datos").textContent;
-    var dosis = s.querySelector(".salida-dosis").textContent.replace("µg", " µg de MP2,5");
+    var aire = s.querySelector(".salida-aire").textContent.replace("µg/m³", " µg/m³ de MP2,5").replace("sin dato", "aire sin dato");
     var items = [{ titulo: lugar }];
     if (s.dataset.lat) items.push(item("Ver en el mapa", "mapa", function () { hacer("ver", s); }));
     items.push(item(s.open ? "Ocultar el detalle" : "Ver el detalle", "lista", function () { s.open = !s.open; }, "clic"));
     items.push(item("Repetir esta salida", "repetir", function () { hacer("repetir", s); }));
     items.push(item("Otra salida en este lugar", "mas", function () { pedirForm({ lugar: s.dataset.lugar }); }));
     items.push(item("Copiar resumen", "copiar", function () {
-      if (window.galeVisor) window.galeVisor.copiar(lugar + " · " + datos + " · " + dosis);
+      if (window.galeVisor) window.galeVisor.copiar(lugar + " · " + datos + " · " + aire);
     }));
     items.push({ sep: true });
     items.push(item("Eliminar", "basura", function () { hacer("borrar", s); }, null, { peligro: true }));

@@ -79,6 +79,19 @@
     return undefined;
   }
 
+  /* los valores van sobre el color del mapa: sin halo no se leen en los tonos parecidos al texto */
+  function halo(gd) {
+    var m = mapaDe(gd);
+    if (!m || !m.isStyleLoaded()) return;
+    var fondo = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim() || "#ffffff";
+    m.getStyle().layers.forEach(function (c) {
+      if (c.type !== "symbol" || c.id.indexOf("plotly-trace-layer-") !== 0) return;
+      if (m.getPaintProperty(c.id, "text-halo-color") === fondo) return;
+      m.setPaintProperty(c.id, "text-halo-color", fondo);
+      m.setPaintProperty(c.id, "text-halo-width", 1.4);
+    });
+  }
+
   function contorno(v) {
     var gd = grafico(v), m = mapaDe(gd);
     if (!m) return;
@@ -207,7 +220,7 @@
       });
       gd.on("plotly_hover", function (d) { gd._galeHover = d.points && d.points[0]; });
       gd.on("plotly_unhover", function () { gd._galeHover = null; });
-      gd.on("plotly_afterplot", function () { fundir(gd); enlazarMapa(v, gd); mantenerCamara(v, gd); encuadrar(v, gd); contorno(v); viento(gd); });
+      gd.on("plotly_afterplot", function () { fundir(gd); enlazarMapa(v, gd); mantenerCamara(v, gd); encuadrar(v, gd); contorno(v); listo(gd, function () { halo(gd); }); viento(gd); });
     }
     silenciarCamara(gd);
     enlazarMapa(v, gd);
@@ -267,7 +280,7 @@
 
   /* en captura: la foto se pide antes de que Dash reciba el clic */
   document.addEventListener("click", function (e) {
-    var b = e.target.closest && e.target.closest(".visor .seg[data-capa]:not(.on), .escala-sel .seg:not(.on), #theme-toggle, [data-accion='region']");
+    var b = e.target.closest && e.target.closest(".visor .seg[data-capa]:not(.on), .escala-sel .seg:not(.on), .menu-apariencia .seg:not(.on), .estilo-btn:not(.is-on), [data-accion='region']");
     var v = b && visorActual();
     if (b && e.detail) b.blur();  // con el mouse, la próxima tecla dibujaría el anillo de foco
     if (!v || prefijo(v) === null) return;

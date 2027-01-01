@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
 import urllib.request
 from functools import lru_cache
 
-from src.datos.geo import compacto, comunas, haversine_km
+from src.datos.geo import Comuna, compacto, comunas, haversine_km, normalizar
 from src.paths import CATALOGO
 
 LUGARES_JSON = CATALOGO / "lugares.json"
@@ -181,34 +182,111 @@ def buscar(consulta: str, region: str | None = None, limite: int = LIMITE) -> tu
     return res[:limite], estado
 
 
+def _palabras(texto: str | None) -> str:
+    """Con un espacio a cada lado, para comparar solo palabras completas: «Nacional Huerquehue» no contiene «Alhué»."""
+    return f" {' '.join(re.findall(r'[a-z0-9]+', normalizar(texto)))} "
+
+
 @lru_cache(maxsize=1)
-def _centros_comunas() -> dict[str, tuple[float, float]]:
-    return {compacto(c.nombre): (c.lat, c.lon) for c in comunas()}
+def _comunas_por_palabras() -> dict[str, Comuna]:
+    return {_palabras(c.nombre): c for c in comunas()}
 
 
-def _del_catalogo(clave: str) -> dict | None:
+def comuna_llamada(texto: str | None) -> Comuna | None:
+    """La comuna si el texto es su nombre y nada más."""
+    clave = compacto(texto)
+    return next((c for c in comunas() if compacto(c.nombre) == clave), None) if clave else None
+
+
+def _del_catalogo(texto: str) -> dict | None:
     """«Cerro San Cristóbal» o «Subida al Cerro Manquehue» calzan con su lugar del catálogo."""
-    for l in sorted((l for l in _locales() if l["fuente"] == "catalogo"), key=lambda l: -len(l["nombre"])):
-        nombre = compacto(l["nombre"].split(",")[0])
-        if (len(clave) >= 10 and compacto(l["nombre"]).startswith(clave)) or nombre in clave:
-            return l
-    return None
+    cat = [l for l in _locales() if l["fuente"] == "catalogo"]
+    contenidos = [l for l in cat if _palabras(l["nombre"].split(",")[0]) in texto]
+    if contenidos:
+        return max(contenidos, key=lambda l: len(l["nombre"]))
+    empiezan = [l for l in cat if len(texto) >= 12 and _palabras(l["nombre"]).startswith(texto)]
+    return empiezan[0] if len(empiezan) == 1 else None
+
+
+# con «región» delante, el nombre es el de la región aunque exista una comuna que se llame igual
+_REGION_ESCRITA = re.compile(
+    r" region (?:(?:de|del|la|los|las) )*(?:(arica)(?: y parinacota)?|(tarapaca|antofagasta|atacama|coquimbo|valparaiso|maule"
+    r"|nuble|araucania|rios|lagos)|(metropolitana)(?: de santiago)?|(?:libertador )?(?:general )?(?:bernardo )?(o higgins)"
+    r"|(bio ?bio)|(aysen)(?: del general carlos ibanez del campo)?|(magallanes)(?: y (?:de )?(?:la )?antartica chilena)?) ")
+
+
+def _sin_regiones(texto: str) -> tuple[str, set[str]]:
+    """El texto sin las regiones escritas como tales, y sus claves."""
+    claves: set[str] = set()
+
+    def quitar(m: re.Match) -> str:
+        nombre = compacto(next(g for g in m.groups() if g))
+        claves.add(next(k for k, _ in REGIONES_ORDEN if k.endswith(nombre)))
+        return " | "
+
+    return _REGION_ESCRITA.sub(quitar, texto), claves
+
+
+def _menciones(texto: str) -> tuple[list[Comuna], set[str]]:
+    """Comunas y regiones que nombra un texto; ante un nombre compartido sin «región» delante, la comuna."""
+    texto, regiones = _sin_regiones(texto)
+    por_palabras = _comunas_por_palabras()
+    halladas = [k for k in por_palabras if k in texto]
+    halladas = [k for k in halladas if not any(k != otra and k in otra for otra in halladas)]
+    for clave, nombre in REGIONES_ORDEN:
+        n = _palabras(nombre)
+        if n in texto and not any(n in k for k in halladas):  # «San Pedro de Atacama» no nombra a la región
+            regiones.add(clave)
+    return [por_palabras[k] for k in halladas], regiones
+
+
+def _compatible(c: Comuna, regiones: set[str]) -> bool:
+    suya = region_de(c.region)
+    if regiones:
+        return suya in regiones
+    # «Los Lagos» y «O'Higgins» son comunas de otra región: sueltas dentro de un texto no se sabe cuál es
+    return not any(k != suya and compacto(n) == compacto(c.nombre) for k, n in REGIONES_ORDEN)
+
+
+def _contradice(lugar: dict, comunas_: list[Comuna], regiones: set[str]) -> bool:
+    """Si el resto del texto sitúa el lugar del catálogo en otra parte: «Parque Bicentenario, Arica» no es el de Vitacura."""
+    suya = comuna_llamada(lugar["nombre"].rsplit(", ", 1)[1])
+    region = region_de(suya.region)
+    if regiones - {region}:
+        return True
+    # «Santiago» nombra también a la ciudad entera
+    return bool(comunas_) and suya not in comunas_ and not (
+        region == "metropolitana" and all(c.nombre == "Santiago" for c in comunas_))
 
 
 def coordenadas(texto: str | None) -> tuple[float, float] | None:
-    clave = compacto(texto)
-    if not clave:
+    """Ubicación aproximada de un nombre; None si no menciona un lugar conocido o no se sabe cuál es."""
+    entera = comuna_llamada(texto)
+    if entera:
+        return entera.lat, entera.lon
+    buscado = _palabras(texto)
+    if not buscado.strip():
         return None
     # antes que las comunas: «Parque O'Higgins» contiene el nombre de una comuna de Aysén
-    lugar = _del_catalogo(clave)
-    if lugar:
+    lugar = _del_catalogo(buscado)
+    resto = buscado.replace(_palabras(lugar["nombre"].rsplit(", ", 1)[0]), " | ", 1) if lugar else buscado
+    halladas, regiones = _menciones(resto)
+    if lugar and not _contradice(lugar, halladas, regiones):
         return lugar["lat"], lugar["lon"]
-    centros = _centros_comunas()
-    if clave in centros:
-        return centros[clave]
-    # «Cerro Pochoco, Lo Barnechea» calza con «lobarnechea»; gana el nombre más largo
-    nombre = next((n for n in sorted(centros, key=len, reverse=True) if len(n) >= 4 and n in clave), None)
-    return centros[nombre] if nombre else None
+    tramos = [_sin_regiones(_palabras(t))[0].strip(" |") for t in str(texto).split(",")]
+    final = _comunas_por_palabras().get(f" {next((t for t in reversed(tramos) if t), '')} ")  # «Avenida Santiago, Maipú»
+    if final and _compatible(final, regiones):
+        return final.lat, final.lon
+    halladas = [c for c in halladas if _compatible(c, regiones)]
+    return (halladas[0].lat, halladas[0].lon) if len(halladas) == 1 else None
+
+
+def ubicar(sel: dict) -> dict:
+    """La selección con sus coordenadas y si es la comuna entera; el texto libre se resuelve aquí, una sola vez."""
+    if sel.get("lat") is not None and sel.get("lon") is not None:
+        return sel
+    lat, lon = coordenadas(sel.get("nombre")) or (None, None)
+    return {**sel, "lat": lat, "lon": lon, "entera": comuna_llamada(sel.get("nombre")) is not None}
 
 
 def del_catalogo_cerca(lat: float, lon: float, max_km: float = 1.5) -> dict | None:
@@ -224,8 +302,19 @@ def detalle_region(lugar: dict) -> str:
     return NOMBRE_REGION.get(lugar.get("region") or "", "")
 
 
+def guardado(nombre: str, lat: float | None, lon: float | None, entero: int | None = None) -> dict:
+    """Lugar de una salida guardada. Las anteriores a `lugar_entero` son la comuna entera si tienen su nombre y su centro."""
+    c = comuna_llamada(nombre)
+    entera = c is not None and lat is not None and lon is not None and (
+        bool(entero) if entero is not None else (round(c.lat, 5), round(c.lon, 5)) == (round(lat, 5), round(lon, 5)))
+    return {"nombre": nombre, "lat": lat, "lon": lon, "fuente": "comuna" if entera else None}
+
+
 def codificar(lugar: dict) -> str:
+    """`c` marca una comuna elegida por su nombre, que se distingue de un punto dentro de ella."""
     d = {"n": lugar["nombre"]}
+    if lugar.get("fuente") == "comuna":
+        d["c"] = 1
     if lugar.get("lat") is not None and lugar.get("lon") is not None:
         d["lat"], d["lon"] = round(float(lugar["lat"]), 5), round(float(lugar["lon"]), 5)
     return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
@@ -236,7 +325,7 @@ def decodificar(valor) -> dict:
     if isinstance(valor, str) and valor.startswith("{"):
         try:
             d = json.loads(valor)
-            return {"nombre": str(d.get("n", "")).strip(), "lat": d.get("lat"), "lon": d.get("lon")}
+            return {"nombre": str(d.get("n", "")).strip(), "lat": d.get("lat"), "lon": d.get("lon"), "entera": bool(d.get("c"))}
         except ValueError:
             pass
-    return {"nombre": str(valor or "").strip(), "lat": None, "lon": None}
+    return {"nombre": str(valor or "").strip(), "lat": None, "lon": None, "entera": False}

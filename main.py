@@ -6,14 +6,16 @@ from src.registro import configurar
 configurar()
 
 from dash import Dash, Input, Output
-from flask import Response, abort
+from flask import Response, abort, request
 
 from src.datos.geo import geojson_de, geojson_pais, normalizar
+from src.dominio import campo
 from src.dominio.clima_comunal import comunas_de
-from src.dominio.lugares import PAIS
+from src.dominio.lugares import NOMBRE_REGION, PAIS
 from src.paths import SECRET_KEY_FILE
+from src.ui import imagen
 from src.ui.layout import INDEX_STRING, create_layout
-from src.ui.tema import css_condiciones
+from src.ui.tema import css_colores
 
 app = Dash(
     __name__,
@@ -26,7 +28,7 @@ app = Dash(
     meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}],
 )
 
-app.index_string = INDEX_STRING.replace("</head>", f"<style>{css_condiciones()}</style></head>", 1)
+app.index_string = INDEX_STRING.replace("</head>", f"<style>{css_colores()}</style></head>", 1)
 
 
 def _clave_secreta() -> str:
@@ -69,6 +71,19 @@ def poligonos(region: str) -> Response:
     # la URL lleva la versión del archivo: el navegador puede guardarla sin volver a preguntar
     return Response(cuerpo, mimetype="application/json",
                     headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@server.get("/campo/<cual>/<region>.png")
+def imagen_campo(cual: str, region: str) -> Response:
+    if cual not in campo.CAMPOS or region not in (PAIS, *NOMBRE_REGION):
+        abort(404)
+    cuerpo = imagen.de(cual, region, request.args.get("tema"), request.args.get("estilo"))
+    if cuerpo is None:
+        abort(404)
+    # una página abierta de antes puede pedir una versión que ya pasó: recibe la de ahora, pero no la guarda como si fuera esa
+    guardar = request.args.get("v") == campo.version(cual)
+    return Response(cuerpo, mimetype="image/png",
+                    headers={"Cache-Control": "public, max-age=31536000, immutable" if guardar else "no-store"})
 
 
 if __name__ == "__main__":

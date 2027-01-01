@@ -9,12 +9,13 @@ from src.datos import pronostico, series
 from src.datos.geo import normalizar
 from src.dominio import comuna, gases
 from src.dominio.aqi import POLLUTANTS
-from src.dominio.clima_comunal import cielo_wmo
+from src.dominio.clima_comunal import cielo_wmo, hora_actual
 from src.dominio.escalas import Escalas, comparar
 from src.dominio.lugares import PAIS
 from src.ui.boletin import CIELOS
 from src.ui.components import num
 from src.ui.escalas import comp_escalas, leer
+from src.ui.estado import aviso_episodio
 
 GUIA_NO2 = POLLUTANTS["no2"][1]
 
@@ -29,7 +30,7 @@ def _cabeza(nombre: str, sub: str, grande: str, etiqueta: str = "") -> html.Div:
 
 def _condicion(cond, esc: Escalas | None, escala: str | None, estimada: bool = False) -> html.Div:
     if not isinstance(cond, str):
-        return html.Div("Sin medición de aire cercana", className="tip-line")
+        return html.Div("Sin datos de MP2,5", className="tip-line")
     lec = leer(cond, esc, escala)
     return html.Div([
         html.Span(f"{lec.nombre}{' · estimado' if estimada else ''}",
@@ -74,7 +75,7 @@ def _pie() -> html.Div:
 def _tarjeta_comuna(r, escala: str | None, breve: bool) -> html.Div:
     cielo = cielo_wmo(r.codigo)
     medida = isinstance(r.estacion, str)
-    estimada = isinstance(r.est_cond, str) and (not medida or r.km > comuna.KM_REPRESENTATIVA)
+    estimada = not medida and isinstance(r.est_cond, str)
     tecnico = [html.Div(f"Aire de la estación {r.estacion}, a {r.km:.0f} km", className="tip-sec") if medida else None,
                *(_aire(r) if medida else []),
                html.Div("Modelo CAMS · 24 h (estimado)", className="tip-sec") if isinstance(r.est_cond, str) else None,
@@ -86,6 +87,7 @@ def _tarjeta_comuna(r, escala: str | None, breve: bool) -> html.Div:
         _cabeza(r.comuna, f"{CIELOS[cielo]} {cielo}", f"{r.T:.0f}°"),
         _condicion(r.est_cond, comparar(r.est_pm25, r.est_pm10), escala, True) if estimada
         else _condicion(r.cond, comparar(r.pm25_24, r.pm10_24, r.o3), escala),
+        html.Div(aviso_episodio(*r.episodio), className="tip-line") if isinstance(r.episodio, tuple) else None,
         html.Div(f"Lluvia {r.prob_lluvia:.0f} % · viento {r.ws:.0f} km/h", className="tip-line brief"),
         *([] if breve else [html.Div(tecnico, className="tech"), _pie()]),
     ], className="tip", **{"data-tip": f"co:{normalizar(r.comuna)}"})
@@ -93,9 +95,9 @@ def _tarjeta_comuna(r, escala: str | None, breve: bool) -> html.Div:
 
 def _tarjeta_estacion(r, escala: str | None, breve: bool) -> html.Div:
     tecnico = [*_aire(r),
-               html.Div(f"Medido {r.timestamp:%d/%m %H:%M} · {r.n_horas:.0f} h de datos en 24 h · determina "
-                        f"{r.det}", className="tip-line") if isinstance(r.det, str) else None,
-               html.Div(f"Temperatura {num(r.temp, 1)} °C · HR {num(r.humedad, 0)} % · SINCA, dato preliminar",
+               html.Div(f"Medido {r.timestamp:%d/%m %H:%M} · determina "
+                        f"{r.det} · SINCA, dato preliminar", className="tip-line") if isinstance(r.det, str) else None,
+               html.Div(f"Temperatura {num(r.temp, 1)} °C · HR {num(r.humedad, 0)} % · modelo Open-Meteo",
                         className="tip-line")]
     return html.Div([
         _cabeza(r.estacion, f"Estación de monitoreo · {r.comuna}", f"{num(r.temp, 0)}°" if pd.notna(r.temp) else ""),
@@ -105,9 +107,9 @@ def _tarjeta_estacion(r, escala: str | None, breve: bool) -> html.Div:
 
 
 @lru_cache(maxsize=32)
-def _banco(region: str, escala: str | None, _datos: str, _pronostico: int) -> tuple:
-    estaciones = comuna.estaciones_region(region)
-    comunas = comuna.comunas_region(region, estaciones)
+def _banco(region: str, escala: str | None, _datos: str, _pronostico: int, _hora) -> tuple:
+    estaciones = comuna.con_temperatura(comuna.estaciones_region(region))
+    comunas = comuna.comunas_region(region)
     breve = region == PAIS  # son más de 400 tarjetas: con el detalle pesarían 3 MB
     return (*(_tarjeta_comuna(r, escala, breve) for r in comunas.itertuples()),
             *(_tarjeta_estacion(r, escala, breve) for r in estaciones.itertuples()))
@@ -116,4 +118,4 @@ def _banco(region: str, escala: str | None, _datos: str, _pronostico: int) -> tu
 def banco(region: str | None, escala: str | None = None) -> list:
     if not region:
         return []
-    return list(_banco(region, escala, series.data_key(), pronostico.version()))
+    return list(_banco(region, escala, series.data_key(), pronostico.version(), hora_actual()))

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := ayuda
-.PHONY: ayuda instalar test lint formato datos salud respaldo geo app simular limpiar todo
+.PHONY: ayuda instalar test lint formato datos salud respaldo geo relieve app simular limpiar todo
 
 ayuda: ## lista los objetivos
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -28,6 +28,9 @@ respaldo: ## copia la bitácora a data/respaldos y conserva las 14 más reciente
 
 geo: ## regenera data/geo/ desde el shapefile de BCN (necesita data/geo/comunas/comunas.shp)
 	uv run --extra geo python -m scripts.geo
+
+relieve: ## regenera data/geo/relieve.npz: la altura del terreno y los puntos de la temperatura (necesita internet)
+	uv run --extra geo python -m scripts.relieve
 
 app: ## levanta el tablero en http://127.0.0.1:8050
 	uv run main.py

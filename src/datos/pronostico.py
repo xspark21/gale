@@ -16,7 +16,8 @@ AIRE = ["pm25", "pm10", "o3", "no2"]
 CLIMA = ["T", "RH", "precip", "prob_lluvia", "ws", "wd", "codigo"]
 COLUMNAS = ["comuna", "hora", *CLIMA, *AIRE]
 METEO_ESTACION = ["T", "RH", "ws", "wd", "precip", "pres"]
-_MARCA = {"clima": "descargado", "aire": "descargado_aire", "estaciones": "descargado_estaciones"}
+_MARCA = {"clima": "descargado", "aire": "descargado_aire", "estaciones": "descargado_estaciones",
+          "rejilla": "descargado_rejilla"}
 _FORMATO_HORA = "%Y-%m-%d %H:%M:%S"
 
 ESQUEMA = """
@@ -47,9 +48,16 @@ CREATE TABLE IF NOT EXISTS estaciones (
     pres REAL,
     PRIMARY KEY (key, hora)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rejilla (
+    punto TEXT NOT NULL,
+    hora TEXT NOT NULL,
+    T REAL,
+    PRIMARY KEY (hora, punto)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (clave TEXT PRIMARY KEY, valor REAL NOT NULL);
 INSERT OR IGNORE INTO meta (clave, valor)
-VALUES ('version', 0), ('descargado', 0), ('descargado_aire', 0), ('descargado_estaciones', 0);
+VALUES ('version', 0), ('descargado', 0), ('descargado_aire', 0), ('descargado_estaciones', 0),
+       ('descargado_rejilla', 0);
 """
 
 _preparadas: set[Path] = set()
@@ -134,6 +142,10 @@ def guardar_estaciones(df: pd.DataFrame) -> int:
     return _reemplazar("estaciones", "key", df, METEO_ESTACION, "estaciones")
 
 
+def guardar_rejilla(df: pd.DataFrame) -> int:
+    return _reemplazar("rejilla", "punto", df, ["T"], "rejilla")
+
+
 def guardar_aire(df: pd.DataFrame) -> int:
     # solo completa horas que ya tienen clima: una fila con aire y sin temperatura se vería como dato en blanco
     filas = [(*f[2:], *f[:2]) for f in _filas(df, ["comuna", "hora", *AIRE])]
@@ -152,6 +164,22 @@ def de_estaciones(desde: pd.Timestamp) -> pd.DataFrame:
         df = pd.read_sql_query("SELECT * FROM estaciones WHERE hora >= ?", con, params=(desde.strftime(_FORMATO_HORA),))
     df["hora"] = pd.to_datetime(df["hora"])
     return df
+
+
+def rejilla_en(hora: pd.Timestamp) -> pd.DataFrame:
+    return _en("rejilla", "punto, T", hora)
+
+
+def estaciones_en(hora: pd.Timestamp) -> pd.DataFrame:
+    return _en("estaciones", "key, T, RH", hora)
+
+
+def _en(tabla: str, columnas: str, hora: pd.Timestamp) -> pd.DataFrame:
+    if not ruta().exists():
+        return pd.DataFrame(columns=columnas.split(", "))
+    with _conectar() as con:
+        return pd.read_sql_query(f"SELECT {columnas} FROM {tabla} WHERE hora = ? AND T IS NOT NULL", con,
+                                 params=(hora.strftime(_FORMATO_HORA),))
 
 
 def _leer(sql: str, params: tuple) -> pd.DataFrame:

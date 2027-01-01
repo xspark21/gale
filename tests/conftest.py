@@ -1,14 +1,18 @@
+import socket
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from src.datos import almacen, observaciones, pronostico, series
-from src.dominio import estacion
+from src.datos import almacen, observaciones, pronostico, relieve, series
+from src.datos.geo import comunas, normalizar
+from src.dominio import comuna, estacion
 from src.dominio.clima_comunal import hora_actual
+from src.dominio.hora import TZ_LOCAL
 
 RM = "Región Metropolitana de Santiago"
 VALPO = "Región de Valparaíso"
-FIN = pd.Timestamp("2026-12-01 12:00")
+FIN = pd.Timestamp.now(TZ_LOCAL).floor("h")
 
 ESTACIONES = [
     (1, "Parque O'Higgins", "Santiago", RM, -33.46, -70.66, 30.0, FIN),
@@ -32,6 +36,16 @@ def _limpiar_caches():
     series._observaciones.cache_clear()
     series._catalogo.cache_clear()
     estacion._crudas.cache_clear()
+    estacion._mp10.cache_clear()
+    comuna._estaciones.cache_clear()
+    comuna._estaciones_dia.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def sin_red(monkeypatch):
+    def conectar(*a, **_):
+        raise AssertionError(f"una prueba quiso salir a internet: {a[1:]}")
+    monkeypatch.setattr(socket.socket, "connect", conectar)
 
 
 @pytest.fixture(autouse=True)
@@ -68,5 +82,18 @@ def con_pronostico(tmp_path, monkeypatch):
         "pm25": pm, "pm10": pm * 1.5, "o3": 30.0, "no2": 5.0,
     }) for i, (comuna, pm) in enumerate(pm25.items())])
     pronostico.guardar_clima(df)
+    pronostico.guardar_estaciones(pd.concat([pd.DataFrame({"key": str(k), "hora": horas, "T": 20.0 + k, "RH": 40.0 + k}) for k, *_ in ESTACIONES]))
     pronostico.guardar_aire(df)
     return pronostico.ruta()
+
+
+@pytest.fixture
+def con_rejilla(con_pronostico):
+    """Una temperatura que solo depende de la altura: 20° al nivel del mar y 6° menos por km. También en las comunas."""
+    p = relieve.puntos()
+    t = 20 - 6 * p["z"] / 1000
+    pronostico.guardar_rejilla(pd.DataFrame({"punto": p["punto"], "hora": hora_actual(), "T": t}))
+    por_clave = dict(zip(p["punto"], t))
+    # las islas del Pacífico no están en el relieve
+    filas = [(c.nombre, por_clave.get(normalizar(c.nombre), 18.0)) for c in comunas()]
+    pronostico.guardar_clima(pd.DataFrame(filas, columns=["comuna", "T"]).assign(hora=hora_actual()))

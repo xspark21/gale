@@ -37,7 +37,7 @@ def layout(**_) -> html.Div:
             ]),
             html.Aside(className="lado", children=[
                 agarre(),
-                html.Div(id="inicio-hero", **{"data-asomo": ""}),
+                html.Div(id="inicio-hero", className="bl-vigencia", **{"data-asomo": ""}),
                 html.Div(id="inicio-avisos", className="bl-vigencia"),
                 html.P(id="inicio-fuente", className="lado-fuente"),
                 html.Div(id="inicio-mosaico"),
@@ -176,7 +176,7 @@ def actualizar(nombre, _, escala=None):
     lluvia = (not e.dias.empty) and e.dias.iloc[0]["prob_lluvia"] >= 60
     mascota = comp_mascota_reactiva(cond, llueve=lluvia, humedad=(e.ahora or {}).get("RH", 50),
                                     viento_ms=(e.ahora or {}).get("ws", 0) / 3.6)
-    return (ui.fuente(e), ui.avisos(e, escala), ui.hero(e, mascota, escala), ui.mosaico(e, escala),
+    return (ui.fuente(e), ui.avisos(e, escala), [ui.alerta(e), ui.hero(e, mascota, escala)], ui.mosaico(e, escala),
             ui.proximos(e, escala), ui.que_hacer(e, escala))
 
 

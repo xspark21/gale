@@ -43,20 +43,19 @@ def _serie(estacion: str, horas: list[int], pm25: float) -> pd.DataFrame:
     })
 
 
-def test_ventana_24h_es_de_tiempo_y_no_de_filas():
-    # 10 h con 100 µg/m³ hace dos días y 10 h con 20 µg/m³ en el último día: solo cuentan las últimas
-    df = pd.concat([_serie("A", list(range(0, 10)), 100), _serie("A", list(range(40, 50)), 20)])
-    res = gec.condiciones_24h(df)
-    assert res.loc["A", "pm25"] == 20
-    assert res.loc["A", "n_horas"] == 10
-    assert res.loc["A", "cond"] == "Bueno"
+def test_la_condicion_usa_la_ultima_media_movil_y_no_la_promedia():
+    # el episodio empezó hace poco: la media de 24 h ya llegó a 85, aunque el promedio de las publicadas sea 23
+    df = pd.concat([_serie("A", list(range(0, 23)), 20), _serie("A", [23], 85), _serie("B", list(range(10, 34)), 10)])
+    res = gec.condiciones_24h(df.sample(frac=1, random_state=1))
+    assert (res.loc["A", "pm25"], res.loc["A", "cond"]) == (85, "Alerta")
+    assert (res.loc["B", "pm25"], res.loc["B", "cond"]) == (10, "Bueno")
 
 
-def test_ventana_24h_por_estacion():
-    df = pd.concat([_serie("A", list(range(0, 24)), 60), _serie("B", list(range(10, 34)), 10)])
-    res = gec.condiciones_24h(df)
-    assert res.loc["A", "cond"] == "Regular"
-    assert res.loc["B", "cond"] == "Bueno"
-    assert list(res["n_horas"]) == [24, 24]
+@pytest.mark.parametrize(("atraso", "cond"), [(6, "Alerta"), (7, "Bueno")])
+def test_un_mp10_atrasado_vale_mientras_cubra_18_de_las_24_horas(atraso, cond):
+    df = _serie("A", list(range(24)), 10)
+    df["pm10"] = 200.0
+    df.loc[df.index[-atraso:], "pm10"] = NAN
+    assert gec.condiciones_24h(df).loc["A", "cond"] == cond
 
 

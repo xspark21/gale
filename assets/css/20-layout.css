@@ -204,3 +204,22 @@
   .navbar:has(.sim-aviso) .nav-right { min-width: 0; }
   .navbar:has(.sim-aviso) .escala-sel .seg { min-width: 0; padding: 5px 7px; }
 }
+
+.nav-right > .menu { display: block; height: auto; min-height: 0; }
+.menu-apariencia > summary { justify-content: center; width: 38px; height: 38px; padding: 0; background: none; box-shadow: none; }
+.menu-apariencia > summary .ico { width: 20px; height: 20px; color: var(--fg); }
+.menu-apariencia[open] > summary { background: var(--fill); }
+.menu-apariencia .menu-lista { left: auto; right: 0; z-index: 30; gap: 6px; min-width: 226px; color: var(--fg); }
+.menu-apariencia .seg-group { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: var(--radius-md); background: var(--fill); }
+.menu-apariencia .seg { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; }
+.menu-apariencia .seg .ico { width: 15px; height: 15px; }
+.estilo-btn { min-height: 40px; }
+.estilo-btn .ico { margin-left: auto; visibility: hidden; }
+.estilo-btn.is-on .ico { visibility: visible; }
+.muestra { width: 54px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--t-0), var(--t-9), var(--t-18), var(--t-26), var(--t-33), var(--t-40)); }
+@media (pointer: coarse) {
+  .menu-apariencia > summary,
+  .menu-apariencia .seg,
+  .estilo-btn { min-height: 44px; }
+  .menu-apariencia > summary { min-width: 44px; }
+}

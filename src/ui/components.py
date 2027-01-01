@@ -12,6 +12,7 @@ from src.ui import tema
 from src.ui.tema import FUENTE
 
 GRAPH_CONFIG = {"displayModeBar": False, "responsive": True}
+DE_24H = {"pm25": ", 24 h", "pm10": ", 24 h"}
 ETIQUETAS_DROPDOWN = {"search": "Buscar", "clear_search": "Borrar búsqueda", "clear_selection": "Quitar selección",
                       "no_options_found": "Sin resultados"}
 
@@ -49,9 +50,10 @@ def aire_stats(series: pd.DataFrame, alert_aqi: int) -> html.Div:
         "Indicador", "Actual", "Guía OMS", "% de la guía",
         "Mín.", "Máx.", "Media", "Mediana", "P95", "Horas sobre guía",
     ]
+    series = {c: series[c].loc[:series[c].last_valid_index()] for c in ("aqi", *POLLUTANTS)}  # cada uno hasta su última medición
     s = summarize(series["aqi"])
     over = int((series["aqi"].iloc[-24:] > alert_aqi).sum())
-    rows = [[label_unit("ICA", "horario"), num(s["actual"], 0), "\u2014", "\u2014", num(s["min"], 0), num(s["max"], 0),
+    rows = [[label_unit("ICA", "EPA, MP2,5 de 24 h"), num(s["actual"], 0), "\u2014", "\u2014", num(s["min"], 0), num(s["max"], 0),
              num(s["mean"], 0), num(s["median"], 0), num(s["p95"], 0), str(over)]]
     for key, (name, guide, unit, d) in POLLUTANTS.items():
         if series[key].isna().all():
@@ -60,7 +62,7 @@ def aire_stats(series: pd.DataFrame, alert_aqi: int) -> html.Div:
         pct = s["actual"] / guide * 100
         over = int((series[key].iloc[-24:] > guide).sum())
         rows.append([
-            label_unit(name, unit), num(s["actual"], d), num(guide, 0 if guide >= 10 else 1),
+            label_unit(name, f"{unit}{DE_24H.get(key, '')}"), num(s["actual"], d), num(guide, 0 if guide >= 10 else 1),
             html.Span(f"{pct:.0f} %", className="over" if pct > 100 else ""),
             num(s["min"], d), num(s["max"], d), num(s["mean"], d), num(s["median"], d), num(s["p95"], d), str(over),
         ])
@@ -97,8 +99,8 @@ def _row_title(fig: go.Figure, i: int, text: str, T: dict) -> None:
 def aire_series(df: pd.DataFrame, station: str, theme: str) -> go.Figure:
     T = tema.paleta(theme)
     st = df[df["estacion"] == station]
-    spec = [("aqi", "ICA horario (EPA)", [50, 100])] + [
-        (k, f"{n} ({u})", [g]) for k, (n, g, u, _) in POLLUTANTS.items()
+    spec = [("aqi", "ICA (EPA, MP2,5 de 24 h)", [50, 100])] + [
+        (k, f"{n} ({u}{DE_24H.get(k, '')})", [g]) for k, (n, g, u, _) in POLLUTANTS.items()
         if st[k].notna().any()
     ]
     fig = _rows_figure(len(spec), T)

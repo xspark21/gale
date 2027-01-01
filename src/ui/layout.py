@@ -5,27 +5,28 @@ from dash import ALL, Input, Output, State, callback, clientside_callback, ctx, 
 
 from src.datos import simulacion
 from src.datos.series import data_key, hay_datos, region_por_defecto
-from src.dominio import comuna
+from src.dominio import campo, comuna
 from src.ui.iconos import boton, icono
+from src.ui.tema import ESTILOS
 
 log = logging.getLogger(__name__)
 
 MARCA = "Gale"
 
 INDEX_STRING = """<!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light" data-estilo="verde">
 <head>
 {%metas%}
 <title>{%title%}</title>
 {%favicon%}
 {%css%}
-<script>try{var t=localStorage.getItem('tc-theme')||'light';document.documentElement.setAttribute('data-theme', t==='light'?'light':'dark');}catch(e){}</script>
+<script>try{var t=localStorage.getItem('tc-theme')||'light';document.documentElement.setAttribute('data-theme', t==='light'?'light':'dark');var s=localStorage.getItem('tc-estilo');if(ESTILOS.indexOf(s)>=0)document.documentElement.setAttribute('data-estilo', s);}catch(e){}</script>
 </head>
 <body>
 {%app_entry%}
 <footer>{%config%}{%scripts%}{%renderer%}</footer>
 </body>
-</html>"""
+</html>""".replace("ESTILOS.", f"{[*ESTILOS]}.")
 
 
 def navbar() -> html.Header:
@@ -44,9 +45,7 @@ def navbar() -> html.Header:
             _aviso_simulacion(),
             selector_escala(),
             boton("teclado", "Atajos de teclado (?)", "nav-ico", **{"data-accion": "atajos"}),
-            html.Button([icono("luna", "si-claro"), icono("sol", "si-oscuro")], id="theme-toggle",
-                        className="btn-ico nav-ico", n_clicks=0, type="button", title="Cambiar a modo oscuro",
-                        **{"aria-label": "Cambiar entre modo claro y oscuro"}),
+            menu_apariencia(),
         ]),
     ])
 
@@ -58,6 +57,20 @@ def selector_escala() -> html.Div:
         html.Button("Mundo", id="escala-mundo", className="seg", n_clicks=0, type="button",
                     title="Índice de la EPA de EE. UU., el que usa IQAir (M para cambiar)"),
     ], className="seg-group escala-sel", role="group", **{"aria-label": "Escala para mostrar el aire"})
+
+
+def menu_apariencia() -> html.Details:
+    return html.Details([
+        html.Summary(icono("paleta"), className="btn-ico nav-ico", title="Apariencia", **{"aria-label": "Apariencia"}),
+        html.Div([
+            html.Div([html.Button([icono(ico), nombre], id=f"tema-{t}", className="seg", n_clicks=0, type="button")
+                      for t, ico, nombre in (("light", "sol", "Claro"), ("dark", "luna", "Oscuro"))],
+                     className="seg-group", role="group", **{"aria-label": "Tema"}),
+            html.Div([html.Button([html.I(className="muestra", **{"data-estilo": e}), nombre, icono("check")],
+                                  id={"type": "estilo-btn", "id": e}, className="menu-item estilo-btn", n_clicks=0, type="button")
+                      for e, nombre in ESTILOS.items()], role="group", **{"aria-label": "Colores"}),
+        ], className="menu-lista"),
+    ], className="menu menu-apariencia")
 
 
 def _aviso_simulacion() -> html.Div | None:
@@ -81,6 +94,11 @@ def _sin_datos(motivo: str) -> html.Div:
     ])
 
 
+def clave_pantalla() -> str:
+    """Cambia con una medición nueva, un pronóstico nuevo o al pasar la hora: la temperatura mostrada es la de ahora."""
+    return f"{data_key()}-{campo.version('temp')}"
+
+
 def create_layout() -> html.Div:
     if not hay_datos():
         return _sin_datos("Todavía no hay observaciones descargadas.")
@@ -91,8 +109,9 @@ def create_layout() -> html.Div:
         return _sin_datos(f"No se pudieron leer las observaciones: {exc}")
     return html.Div(id="app-shell", className="app", children=[
         dcc.Interval(id="refresh", interval=60_000, n_intervals=0),
-        dcc.Store(id="data-key", storage_type="memory", data=data_key()),
+        dcc.Store(id="data-key", storage_type="memory", data=clave_pantalla()),
         dcc.Store(id="theme", storage_type="memory"),
+        dcc.Store(id="estilo", storage_type="memory"),
         dcc.Store(id="comuna", storage_type="local", data=comuna.POR_DEFECTO),
         dcc.Store(id="escala", storage_type="local", data="chile"),
         dcc.Store(id="region", storage_type="memory"),
@@ -108,7 +127,7 @@ ATAJOS = {
     "Inicio y Mapa": [
         ("F", "Mapa en pantalla completa (otra vez F o Esc para volver)"),
         ("Esc", "Cerrar fichas, menús y la pantalla completa"),
-        ("1 · 2 · 3 · 4", "Capa: temperatura, aire, ozono, estaciones"),
+        ("1 a 5", "Capa: temperatura, aire, MP2,5, ozono, estaciones"),
         ("/", "Buscar una comuna"),
         ("L", "Ir a mi ubicación"),
         ("R", "Cambiar de región en el mapa"),
@@ -150,19 +169,43 @@ def atajos() -> html.Div:
 
 clientside_callback(
     """
-    function(n) {
-        var t = 'light';
-        try { t = localStorage.getItem('tc-theme') || 'light'; } catch (e) {}
-        t = t === 'light' ? 'light' : 'dark';
-        if (n) { t = t === 'dark' ? 'light' : 'dark'; }
-        try { localStorage.setItem('tc-theme', t); } catch (e) {}
-        document.documentElement.setAttribute('data-theme', t);
-        return [t, t === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'];
+    function(claro, oscuro) {
+        var raiz = document.documentElement, t = raiz.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        if (claro || oscuro) {
+            t = dash_clientside.callback_context.triggered_id === 'tema-dark' ? 'dark' : 'light';
+            raiz.setAttribute('data-theme', t);
+            try { localStorage.setItem('tc-theme', t); } catch (e) {}
+        }
+        var d = t === 'dark';
+        return [t, d ? 'seg' : 'seg on', d ? 'seg on' : 'seg', String(!d), String(d)];
     }
     """,
     Output("theme", "data"),
-    Output("theme-toggle", "title"),
-    Input("theme-toggle", "n_clicks"),
+    Output("tema-light", "className"),
+    Output("tema-dark", "className"),
+    Output("tema-light", "aria-pressed"),
+    Output("tema-dark", "aria-pressed"),
+    Input("tema-light", "n_clicks"),
+    Input("tema-dark", "n_clicks"),
+)
+
+clientside_callback(
+    """
+    function(clics) {
+        var c = dash_clientside.callback_context, raiz = document.documentElement, e = raiz.getAttribute('data-estilo');
+        if (clics.some(Boolean) && c.triggered_id) {
+            e = c.triggered_id.id;
+            raiz.setAttribute('data-estilo', e);
+            try { localStorage.setItem('tc-estilo', e); } catch (x) {}
+        }
+        var puestos = c.outputs_list[1].map(function (o) { return o.id.id === e; });
+        return [e, puestos.map(function (p) { return 'menu-item estilo-btn' + (p ? ' is-on' : ''); }), puestos.map(String)];
+    }
+    """,
+    Output("estilo", "data"),
+    Output({"type": "estilo-btn", "id": ALL}, "className"),
+    Output({"type": "estilo-btn", "id": ALL}, "aria-pressed"),
+    Input({"type": "estilo-btn", "id": ALL}, "n_clicks"),
 )
 
 
@@ -194,7 +237,7 @@ clientside_callback(
 
 @callback(Output("data-key", "data"), Input("refresh", "n_intervals"), State("data-key", "data"))
 def tick(_, current):
-    key = data_key()
+    key = clave_pantalla()
     return dash.no_update if key == current else key
 
 

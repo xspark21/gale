@@ -24,8 +24,8 @@ def parametros_para(crudo: pd.DataFrame, esc: str) -> Parametros:
         if c not in crudo or crudo[c].notna().sum() == 0:
             continue
         fin = crudo.loc[crudo[c].notna(), "hora"].max()
-        dia = crudo[(crudo["hora"] > fin - pd.Timedelta(hours=24)) & crudo[c].notna()]
-        out[c] = (max(float(dia.groupby("key")[c].mean().median()), 1.0), meta)
+        dia = crudo[(crudo["hora"] > fin - pd.Timedelta(hours=24)) & crudo[c].notna()].sort_values("hora")
+        out[c] = (max(float(dia.groupby("key")[c].last().median()), 1.0), meta)
     return out
 
 

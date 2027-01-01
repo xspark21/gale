@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 import pytest
@@ -8,8 +9,7 @@ import main  # noqa: E402,F401  registra las páginas
 from pages import bitacora as pagina_bitacora  # noqa: E402
 from pages import inicio, mapa  # noqa: E402
 from src.datos.geo import normalizar  # noqa: E402
-from src.dominio import comuna  # noqa: E402
-from src.dominio.exposicion import estimar_exposicion  # noqa: E402
+from src.dominio import bitacora, comuna  # noqa: E402
 from src.dominio.lugares import PAIS  # noqa: E402
 from src.ui import bitacora as ui_bitacora  # noqa: E402
 from src.ui import estado, layout, mapas  # noqa: E402
@@ -70,7 +70,7 @@ def test_el_boton_mundo_cambia_nombre_color_y_mapa(con_datos, con_pronostico):
     def clases(nodo):
         return " ".join(getattr(n, "className", "") or "" for n in _nodos(nodo))
 
-    chile, mundo = (inicio.actualizar("Santiago", "k", e)[2] for e in ("chile", "mundo"))
+    chile, mundo = (inicio.actualizar("Santiago", "k", e)[2][1] for e in ("chile", "mundo"))
     assert "bl-hero c-bueno" in clases(chile) and "Aire bueno" in _textos(chile)
     assert "bl-hero c-regular" in clases(mundo) and "Aire aceptable, pero sobre la guía" in _textos(mundo)
     assert "Moderado (ICA" in _textos(mapa.detalle("Santiago", "k", None, "mundo"))
@@ -106,14 +106,16 @@ def test_la_vista_de_todo_chile(con_datos, con_pronostico):
     assert {normalizar(c) for c in con_region} <= ids
 
 
-def test_inicio_avisa_si_la_estacion_esta_lejos(con_datos, con_pronostico):
-    _, avisos, *_ = inicio.actualizar("Santo Domingo", "k")
-    assert "solo como referencia" in _textos(avisos)
+def test_inicio_no_usa_una_estacion_lejana(con_datos, con_pronostico):
+    e = comuna.estado("Santo Domingo")
+    assert e.dia is None and e.distancia_km > comuna.KM_REPRESENTATIVA
+    fuente, avisos, *_ = inicio.actualizar("Santo Domingo", "k")
+    assert "Sin datos de MP2,5" in _textos(fuente) and "No hay MP2,5 medido" in _textos(avisos)
 
 
 def test_inicio_sin_estaciones_ni_pronostico(con_datos):
     _, avisos, _, _, dias, _ = inicio.actualizar("Arica", "k")
-    assert "No hay estaciones" in _textos(avisos)
+    assert "No hay MP2,5 medido" in _textos(avisos)
     assert "Aún no hay pronóstico" in _textos(dias)
 
 
@@ -213,8 +215,8 @@ def test_la_ficha_de_estacion_cuenta_su_transmision(con_datos, con_pronostico):
 
 def _salida(fecha, lugar="Cerro Manquehue", actividad="Trekking", notas=""):
     return {"id": fecha + lugar, "fecha": fecha, "comuna_lugar": lugar, "actividad": actividad, "notas": notas,
-            "duracion_min": 150, "distancia_km": 6.5, "altitud_m": 1100, "pureza_relativa_pct": 25,
-            "pm25_inhalado_ug": 31.5, "condicion_aire": "Bueno", "fuente_aire": "SINCA", "lat": -33.35, "lon": -70.57}
+            "duracion_min": 150, "distancia_km": 6.5, "altitud_m": 1100, "pm25_aire": 12.5,
+            "condicion_aire": "Bueno", "fuente_aire": "SINCA", "aire_origen": "medido", "lat": -33.35, "lon": -70.57}
 
 
 def test_formato_chileno_de_la_bitacora():
@@ -267,14 +269,24 @@ def test_mapa_de_lugares():
     assert mapa_lugares(puntos, "light").data[0].meta == "lugares"
 
 
-def test_estimacion_avisa_si_la_fecha_es_pasada():
-    exp = estimar_exposicion("Trekking", pm25_base=20, pm10_base=40, condicion="Bueno", duracion_min=120,
-                             altitud_m=1400, comuna_lugar="Cerro")
-    aire = {"condicion": "Bueno", "fuente": "Estación X"}
-    hoy = ui_bitacora.hoy_local().isoformat()
-    assert "fecha pasada" not in _textos(ui_bitacora.estimacion(exp, aire, hoy))
-    texto = _textos(ui_bitacora.estimacion(exp, aire, "2020-01-01"))
-    assert "fecha pasada" in texto and "por la altura" in texto and "Aire bueno" in texto
+def test_la_vista_previa_muestra_el_aire_y_no_una_dosis():
+    aire = {"pm25": 12.5, "condicion": "Bueno", "fuente": "Estación X", "estimado": False}
+    texto = _textos(ui_bitacora.estimacion(aire, True, 120, None))
+    assert "12,5" in texto and "µg/m³ de MP2,5" in texto and "Aire bueno" in texto and "Estación X" in texto
+    assert "1 h según la distancia" in _textos(ui_bitacora.estimacion(aire, True, 60, "según la distancia"))
+    assert "se guarda igual" in _textos(ui_bitacora.estimacion(None, True, 120, None))
+    assert "elige el punto en el mapa" in _textos(ui_bitacora.estimacion(None, False, 120, None))
+
+
+def test_la_bitacora_ya_no_muestra_dosis_ni_descuentos_por_altura():
+    regs = [_salida("2026-12-05"), {**_salida("2026-12-06"), "aire_origen": None, "pm25_inhalado_ug": 31.5,
+                                    "pureza_relativa_pct": 25, "fuente_aire": "medición 01-12 05:00"}]
+    punto = bitacora.lugares_registrados(regs)[0][0]
+    texto = " ".join(_textos(x) for x in (
+        ui_bitacora.lista(regs, False, ""), ui_bitacora.resumen_mes(regs, regs, 12), ui_bitacora.ficha_lugar(punto, regs),
+        ui_bitacora.calendario(regs, 2026, 12, None), ui_bitacora.bienvenida(), ui_bitacora.acceso(), pagina_bitacora.layout))
+    assert "12,5" in texto and "31,5" not in texto and "sin dato" in texto and "podía ser de otro momento" in texto
+    assert not re.search(r"µg(?!/m³)|respira(?!t)|menos por la altura|limpia la altura|descuent", texto)
 
 
 def test_las_figuras_del_mapa_piden_los_poligonos_por_url(con_datos, con_pronostico):

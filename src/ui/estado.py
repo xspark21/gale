@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import pandas as pd
 from dash import dcc, html
-from plotly.colors import sample_colorscale
 
 from src.datos import series
 from src.dominio import clima_comunal, gases, gec
 from src.dominio import interpretacion as interp
 from src.dominio.aqi import POLLUTANTS
 from src.dominio.clima_comunal import cielo_wmo
-from src.dominio.comuna import KM_REPRESENTATIVA, Estado
+from src.dominio.comuna import Estado
 from src.dominio.escalas import comparar
 from src.dominio.medidas import NOTA_FUENTES
 from src.ui.boletin import (
@@ -23,7 +23,7 @@ from src.ui.components import GRAPH_CONFIG, aire_series, aire_stats, num, pronos
 from src.ui.escalas import NOTA as NOTA_ESCALAS
 from src.ui.escalas import comp_escalas, comp_niveles, leer, tabla_epa
 from src.ui.iconos import CIELO, icono
-from src.ui.mapas import ESCALA_TEMPERATURA, RANGO_T
+from src.ui.tema import RANGO_T
 
 MAX_ANTIGUEDAD_H = 12
 # en style y no en una clase: Dash pone height:100% en línea y el gráfico queda en 0 al cambiar de comuna
@@ -60,24 +60,33 @@ def fuente(e: Estado) -> list:
     elif e.estimado:
         aire = ["Aire estimado por el modelo CAMS"]
     else:
-        aire = ["Sin datos de aire"]
+        aire = ["Sin datos de MP2,5"]
     return [*aire, " · Clima: Open-Meteo" if e.ahora else " · Sin pronóstico"]
+
+
+def aviso_episodio(estacion: str, cond: str, sin_mp25: bool) -> str:
+    if sin_mp25:
+        return f"Una estación de la comuna, {estacion}, está en {cond} por MP10 (escala chilena). No tiene datos de MP2,5."
+    return f"Otra estación de la comuna, {estacion}, está en {cond} (escala chilena)."
+
+
+def alerta(e: Estado) -> html.Div | None:
+    return html.Div(aviso_episodio(*e.episodio), className="bl-notice is-warn", role="status") if e.episodio else None
 
 
 def avisos(e: Estado, escala: str | None = None) -> list:
     out = []
-    if e.dia is None:
-        out.append(("No hay estaciones de monitoreo en esta región. La calidad del aire que ves es una estimación "
-                    "del modelo CAMS, no una medición: tómala como orientación." if e.estimado else
-                    "No hay estaciones con datos de aire en esta región.", "warn"))
+    if e.dia is None and e.estimado:
+        lejos = (f"La estación con MP2,5 más cercana está a {e.distancia_km:.0f} km, demasiado lejos para tu comuna. "
+                 if e.distancia_km is not None else "")
+        out.append((f"{lejos}La calidad del aire que ves es una estimación del modelo CAMS, no una medición: tómala como "
+                    "orientación.", "warn"))
+    elif e.dia is None:
+        out.append(("No hay MP2,5 medido cerca de tu comuna ni estimado por el modelo.", "warn"))
     else:
         if not e.representativa:
-            modelo = ""
-            if e.estimado:
-                lec = leer(e.estimado["cond"], comparar(e.estimado["pm25"], e.estimado["pm10"]), escala)
-                modelo = f" Para tu comuna, el modelo CAMS estima «{lec.nombre}»."
-            out.append((f"La estación más cercana está a {e.distancia_km:.0f} km (más de {KM_REPRESENTATIVA:.0f}): "
-                        f"tómala solo como referencia para tu comuna.{modelo}", "info"))
+            out.append((f"Tu comuna es extensa: su estación está a {e.distancia_km:.0f} km del centro. Lejos de ella, el "
+                        "aire puede ser distinto.", "info"))
         if datetime.now(timezone.utc) - e.dia.medido > timedelta(hours=MAX_ANTIGUEDAD_H):
             out.append((f"La última medición de aire tiene más de {MAX_ANTIGUEDAD_H} h.", "warn"))
     return [html.Div(t, className=f"bl-notice is-{tipo}", role="status") for t, tipo in out]
@@ -100,6 +109,10 @@ def _pct(v: float, guia: float) -> str:
     return f"{v / guia * 100:.0f} % de la guía OMS"
 
 
+def _medida(nombre: str, v: float, decimales: int, sufijo: str, guia: float) -> str:
+    return f"{nombre} sin dato" if pd.isna(v) else f"{nombre} {num(v, decimales)} µg/m³{sufijo} · {_pct(v, guia)}"
+
+
 def _rumbo(grados: float) -> str:
     return ("N", "NE", "E", "SE", "S", "SO", "O", "NO")[int((grados % 360 + 22.5) // 45) % 8]
 
@@ -116,7 +129,7 @@ def _aire(e: Estado) -> tuple[float, float, str, str]:
                   "celda de ~10 a 40 km. Estimación, no medición.")
         return pm25, pm10, gec.clasificar(pm10, pm25).determinante, origen
     d = e.dia
-    origen = (f"Promedio de {d.n_horas} h en la estación {d.estacion}, a {e.distancia_km:.1f} km · medido "
+    origen = (f"Promedio de 24 h en la estación {d.estacion}, a {e.distancia_km:.1f} km · medido "
               f"{d.medido:%d/%m %H:%M} · SINCA, dato preliminar")
     return d.pm25, d.pm10, d.clas.determinante, origen
 
@@ -124,7 +137,7 @@ def _aire(e: Estado) -> tuple[float, float, str, str]:
 def hero(e: Estado, mascota=None, escala: str | None = None) -> html.Section:
     cond = condicion(e)
     if cond is None:
-        return html.Section([html.H2("Sin datos de aire cerca de tu comuna", className="hero-frase")], className="bl-hero")
+        return html.Section([html.H2("Sin datos de MP2,5 en tu comuna", className="hero-frase")], className="bl-hero")
     estimada = es_estimada(e)
     origen = _aire(e)[3]
     lec = leer(cond, e.escalas, escala)
@@ -188,9 +201,9 @@ def _tiles_aire(e: Estado, cond: str, escala: str | None) -> list:
     nivel, cond, c = cond, lec.consejo, lec.clase
     return [
         tile("correr", interp.DEPORTE[cond][0], "Entrenar afuera", interp.DEPORTE[cond][1],
-              f"MP2,5 {num(pm25, 1)} µg/m³{sufijo} · {_pct(pm25, POLLUTANTS['pm25'][1])}", c),
+              _medida("MP2,5", pm25, 1, sufijo, POLLUTANTS["pm25"][1]), c),
         tile("ventana" if cond in VENTILA else "ventana-cerrada", interp.VENTANAS[cond][0], "Ventanas",
-              interp.VENTANAS[cond][1], f"MP10 {num(pm10, 0)} µg/m³{sufijo} · {_pct(pm10, POLLUTANTS['pm10'][1])}", c),
+              interp.VENTANAS[cond][1], _medida("MP10", pm10, 0, sufijo, POLLUTANTS["pm10"][1]), c),
         tile("mascarilla-no" if cond == "Bueno" else "mascarilla", interp.MASCARILLA[cond][0], "Mascarilla",
               interp.MASCARILLA[cond][1], f"Nivel GEC {nivel} · determina {det}", c),
         tile("cigarrillo", cig, "cigarrillos al día",
@@ -231,8 +244,7 @@ def que_hacer(e: Estado, escala: str | None = None) -> html.Details:
 
 
 def _color_t(t: float) -> str:
-    x = min(max((t - RANGO_T[0]) / (RANGO_T[1] - RANGO_T[0]), 0), 1)
-    return sample_colorscale(ESCALA_TEMPERATURA, [x])[0]
+    return f"var(--t-{min(max(round(t), RANGO_T[0]), RANGO_T[1])})"
 
 
 def proximos(e: Estado, escala: str | None = None) -> html.Div:
@@ -291,7 +303,7 @@ def _pronostico_horario(e: Estado, theme: str | None) -> html.Div:
 
 def tecnico(e: Estado, theme: str | None) -> html.Div:
     if e.dia is None:
-        cuerpo = [html.P("No hay estación de monitoreo en esta región.", className="bl-note")]
+        cuerpo = [html.P("No hay una estación con MP2,5 cerca de esta comuna.", className="bl-note")]
         if e.estimado:
             filas = [[n, num(v, 1), u] for n, v, u in (("MP2,5 · 24 h", e.estimado["pm25"], "µg/m³"),
                                                        ("MP10 · 24 h", e.estimado["pm10"], "µg/m³"),
@@ -302,8 +314,8 @@ def tecnico(e: Estado, theme: str | None) -> html.Div:
                                 html.P(clima_comunal.NOTA_MODELO_AIRE, className="bl-note")], className="bl-card")]
         return html.Div([*cuerpo, _pronostico_horario(e, theme)], className="tecnico-cuerpo")
     cond = e.dia.clas.condicion
-    df = series.current_data(e.region)
-    _, serie = series.serie_de(df, e.dia.estacion, e.region)
+    df = series.current_data(e.dia.region)
+    serie = df[df["estacion"] == e.dia.estacion]
     return html.Div([
         comp_hero(e.dia.clas, e.dia),
         html.Div([
@@ -315,10 +327,10 @@ def tecnico(e: Estado, theme: str | None) -> html.Div:
                   tabla_epa(), html.P(NOTA_ESCALAS, className="bl-note")], className="bl-card"),
         html.Div([
             html.H3(f"Estadísticos de 24 h · {e.dia.estacion}", className="bl-card-title"),
-            aire_stats(serie, series.ALERT_AQI),
-            html.P("Valores horarios de la estación. Guías OMS 2021: MP y NO₂ de 24 h, O₃ de 8 h. "
-                   "Horas sobre guía: de las últimas 24. P95: percentil 95. El ICA horario aplica los cortes de 24 h de "
-                   "la EPA a cada hora de MP2,5: no es el ICA del día.", className="bl-note"),
+            aire_stats(serie, series.ALERT_AQI) if not serie.empty else None,
+            html.P("Un valor por hora. SINCA publica el MP2,5 y el MP10 como promedio de las últimas 24 h, y el O₃ y el NO₂ de cada "
+                   "hora. Guías OMS 2021: MP y NO₂ de 24 h, O₃ de 8 h. Horas sobre guía: de las últimas 24. P95: percentil "
+                   "95. El ICA es el de la EPA para ese MP2,5.", className="bl-note"),
         ], className="bl-card"),
         html.Div([
             html.H3(f"Últimas 48 h · {e.dia.estacion}", className="bl-card-title"),
@@ -337,11 +349,12 @@ def resumen_corto(e: Estado, escala: str | None = None) -> list:
     cond = condicion(e)
     t = f"{e.ahora['T']:.0f}° · " if e.ahora else ""
     lec = leer(cond, e.escalas, escala) if cond else None
-    aire = f"{lec.nombre} ({lec.detalle}{', estimado' if es_estimada(e) else ''})" if lec else "sin datos de aire"
+    aire = f"{lec.nombre} ({lec.detalle}{', estimado' if es_estimada(e) else ''})" if lec else "sin datos de MP2,5"
     return [html.H3(e.comuna, className="bl-card-title"), html.P(f"{t}{aire}", className="bl-lead"),
             html.P(lec.titular if lec else "", className="bl-note"),
-            comp_escalas(cond, e.escalas) if cond else None]
+            comp_escalas(cond, e.escalas) if cond else None,
+            alerta(e)]
 
 
 def vacio_region() -> html.P:
-    return html.P("Sin mediciones en esta región.", className="bl-note")
+    return html.P("Sin estaciones con MP2,5 en esta región.", className="bl-note")

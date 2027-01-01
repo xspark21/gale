@@ -1,11 +1,10 @@
-"""Rutas de senderismo de OpenStreetMap ordenadas por el MP2,5 que se respiraría en ellas ahora."""
+"""Rutas de senderismo de OpenStreetMap ordenadas por el MP2,5 de las últimas 24 h junto a su inicio."""
 from __future__ import annotations
 
 import json
 from functools import lru_cache
 
 from src.dominio.aire_lugar import aire_en
-from src.dominio.exposicion import estimar_exposicion
 from src.paths import CATALOGO
 
 ARCHIVO = CATALOGO / "rutas.geojson"
@@ -50,22 +49,12 @@ def plan(r: dict) -> dict:
     return {"km": round(km, 1), "sube_total_m": sube, "minutos": minutos, "actividad": actividad}
 
 
-def evaluar(r: dict, region_respaldo: str) -> dict:
-    # mismos datos que guardaría la bitácora al registrarla: aire junto al inicio y altura máxima de la ruta
-    p = plan(r)
-    aire = aire_en(r["inicio"], region_respaldo)
-    exp = None
-    if aire is not None:
-        exp = estimar_exposicion(p["actividad"], aire["pm25"], aire["pm10"], aire["condicion"],
-                                 duracion_min=p["minutos"], distancia_km=p["km"], altitud_m=r["cota_max"],
-                                 comuna_lugar=r["nombre"])
-    return {**r, **p, "aire": aire, "exp": exp}
+def evaluar(r: dict) -> dict:
+    return {**r, **plan(r), "aire": aire_en(r["inicio"])}
 
 
-def sugeridas(region_respaldo: str) -> list[dict]:
-    """Primero las de aire más limpio en la ruta; a igual aire, la que deja menos MP2,5 en total."""
-    evaluadas = [evaluar(r, region_respaldo) for r in catalogo()]
-    return sorted(evaluadas, key=lambda s: (s["exp"] is None,
-                                            s["exp"].pm25_efectivo if s["exp"] else 0.0,
-                                            s["exp"].pm25_inhalado_ug if s["exp"] else 0.0,
-                                            s["nombre"]))
+def sugeridas() -> list[dict]:
+    """Primero las de aire más limpio; a igual aire (muchas comparten estación), la más corta."""
+    evaluadas = [evaluar(r) for r in catalogo()]
+    return sorted(evaluadas, key=lambda s: (s["aire"] is None, round(s["aire"]["pm25"], 1) if s["aire"] else 0.0,
+                                            s["minutos"], s["nombre"]))

@@ -31,14 +31,16 @@ CREATE TABLE IF NOT EXISTS salidas (
     duracion_min REAL,
     distancia_km REAL,
     altitud_m REAL,
-    pureza_relativa_pct REAL,
+    pureza_relativa_pct REAL,  -- esta y las dos siguientes ya no se escriben: conservan lo de salidas antiguas
     pm25_inhalado_ug REAL,
     pm10_inhalado_ug REAL,
     pm25_aire REAL,
     condicion_aire TEXT,
     fuente_aire TEXT,
+    aire_origen TEXT,
     lat REAL,
     lon REAL,
+    lugar_entero INTEGER,
     creado TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS salidas_usuario_fecha ON salidas(usuario, fecha);
@@ -46,8 +48,8 @@ CREATE INDEX IF NOT EXISTS salidas_usuario_fecha ON salidas(usuario, fecha);
 
 COLUMNAS_SALIDA = (
     "id", "usuario", "fecha", "actividad", "comuna_lugar", "notas", "duracion_min", "distancia_km", "altitud_m",
-    "pureza_relativa_pct", "pm25_inhalado_ug", "pm10_inhalado_ug", "pm25_aire", "condicion_aire", "fuente_aire", "lat",
-    "lon", "creado",
+    "pureza_relativa_pct", "pm25_inhalado_ug", "pm10_inhalado_ug", "pm25_aire", "condicion_aire", "fuente_aire",
+    "aire_origen", "lat", "lon", "lugar_entero", "creado",
 )
 
 _preparadas: set[Path] = set()
@@ -67,11 +69,11 @@ def _preparar(path: Path) -> None:
             con.executescript(ESQUEMA)
             if "foto" not in {c["name"] for c in con.execute("PRAGMA table_info(usuarios)")}:
                 con.execute("ALTER TABLE usuarios ADD COLUMN foto TEXT")
-            if "pm25_aire" not in {c["name"] for c in con.execute("PRAGMA table_info(salidas)")}:
-                con.execute("ALTER TABLE salidas ADD COLUMN pm25_aire REAL")
+            salidas = {c["name"] for c in con.execute("PRAGMA table_info(salidas)")}
+            for columna, tipo in (("pm25_aire", "REAL"), ("lugar_entero", "INTEGER"), ("aire_origen", "TEXT")):
+                if columna not in salidas:
+                    con.execute(f"ALTER TABLE salidas ADD COLUMN {columna} {tipo}")
             _migrar_json(con, path.with_suffix(".json"))
-            # versiones anteriores guardaban 100 % en el valle, donde la altura no descuenta nada
-            con.execute("UPDATE salidas SET pureza_relativa_pct = 0 WHERE pureza_relativa_pct >= 100")
             con.commit()
         _preparadas.add(path)
 

@@ -141,8 +141,6 @@ button.dash-dropdown * { color: var(--fg) !important; }
 .btn-ico .ico { width: 20px; height: 20px; }
 .nav-ico { background: none; }
 .nav-ico:hover { background: var(--fill); }
-:root[data-theme="dark"] .si-claro,
-:root:not([data-theme="dark"]) .si-oscuro { display: none; }
 
 .accion {
   display: inline-flex;

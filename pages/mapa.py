@@ -179,7 +179,7 @@ def tecnico(region, _):
     filas = [[r["estacion"], r["cond"], texto_oms(x), texto_epa(x), num(r["pm25_24"], 0), num(r["pm10_24"], 0),
               num(r["o3"], 0), num(r["no2"], 0), num(r["temp"], 1)] for (_, r), x in zip(tab.iterrows(), esc)]
     return [
-        html.P("Ordenadas por condición GEC (Chile). MP en µg/m³ (promedio 24 h); O₃ y NO₂ en ppb (promedio 8 h); temperatura de "
-               "la última medición. Datos SINCA preliminares.", className="bl-note"),
+        html.P("Ordenadas por condición GEC (Chile). MP en µg/m³ (promedio 24 h); O₃ y NO₂ en ppb (promedio 8 h); temperatura del "
+               "modelo Open-Meteo a la hora de la última medición. El aire es de SINCA, datos preliminares.", className="bl-note"),
         table(["Estación", "Chile (GEC)", "OMS", "EE. UU. (EPA)", "MP2,5", "MP10", "O₃", "NO₂", "Temp. °C"], filas),
     ]

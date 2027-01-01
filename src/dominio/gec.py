@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+HORAS_VIGENTE = 6  # una media de hace 6 h todavía incluye 18 de las últimas 24
 CONDICIONES = ("Bueno", "Regular", "Alerta", "Preemergencia", "Emergencia")
 
 
@@ -60,12 +61,14 @@ def clasificar(pm10: float | None, pm25: float | None) -> Clasificacion:
 
 
 def condiciones_24h(df: pd.DataFrame) -> pd.DataFrame:
-    """Ventana de tiempo, no de filas: con huecos promedia menos horas y n_horas lo muestra."""
-    fin = df.groupby("estacion")["timestamp"].transform("max")
-    w = df[df["timestamp"] > fin - pd.Timedelta(hours=24)]
-    m = w.groupby("estacion")[["pm10", "pm25"]].mean().dropna(how="all")
-    con_dato = w[["pm10", "pm25"]].notna().any(axis=1)
-    m["n_horas"] = con_dato.groupby(w["estacion"]).sum().reindex(m.index).astype(int)
+    """El último MP10 y MP2,5 de cada estación: SINCA ya los publica como media móvil de 24 h, así que no se promedian.
+
+    `timestamp` es la hora del más nuevo de los dos. Sin un MP2,5 vigente la estación no tiene condición.
+    """
+    mp = df[df[["pm10", "pm25"]].notna().any(axis=1)]
+    fin = mp.groupby("estacion")["timestamp"].transform("max")
+    w = mp[mp["timestamp"] >= fin - pd.Timedelta(hours=HORAS_VIGENTE)].sort_values("timestamp")
+    m = w.groupby("estacion")[["timestamp", "pm10", "pm25"]].last().dropna(subset=["pm25"])
     clas = [clasificar(a, b) for a, b in zip(m["pm10"], m["pm25"])]
     m["nivel"] = [c.nivel for c in clas]
     m["cond"] = [c.condicion for c in clas]
@@ -74,7 +77,7 @@ def condiciones_24h(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def ranking(latest: pd.DataFrame, cond24: pd.DataFrame) -> pd.DataFrame:
-    """Última medición con los promedios de 24 h (pm10_24, pm25_24), de la peor estación a la mejor."""
+    """Última medición con sus medias de 24 h (pm10_24, pm25_24), de la peor estación a la mejor."""
     promedios = cond24[["pm10", "pm25", "nivel", "cond"]].rename(columns={"pm10": "pm10_24", "pm25": "pm25_24"})
     return (latest.merge(promedios, left_on="estacion", right_index=True, how="inner")
             .sort_values(["nivel", "pm25_24"], ascending=False))

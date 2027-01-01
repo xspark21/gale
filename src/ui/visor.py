@@ -75,12 +75,14 @@ def registrar(p: str, seleccion: Input, referencia: State):
         Input("theme", "data"),
         Input("data-key", "data"),
         Input("escala", "data"),
+        Input("estilo", "data"),
     )
-    def dibujar(region, capa, theme, _, escala=None):
-        # solo la capa «Aire» usa la escala: redibujar las demás sería un parpadeo sin cambio
-        if escala and capa != "gec" and ctx.triggered_id == "escala":
+    def dibujar(region, capa, theme, _, escala=None, estilo=None):
+        # solo la capa «Aire» usa la escala, y el ozono no cambia de color: redibujar sería un parpadeo sin cambio
+        if (escala and capa != "gec" and ctx.triggered_id == "escala") or (
+                estilo and capa == "o3" and ctx.triggered_id == "estilo"):
             return no_update, no_update
-        return de_capa(region, capa, theme, escala)
+        return de_capa(region, capa, theme, escala, estilo)
 
     clientside_callback(
         ClientsideFunction("gale", "resaltar"),

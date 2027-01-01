@@ -8,7 +8,8 @@ import pandas as pd
 
 from src.datos import observaciones as obs_db
 from src.datos import series
-from src.dominio.hora import TZ_LOCAL, ahora_local
+from src.dominio.gec import HORAS_VIGENTE
+from src.dominio.hora import ahora_local
 
 VARIABLES = (("pm25", "MP2,5"), ("pm10", "MP10"), ("o3", "O₃"), ("no2", "NO₂"), ("T", "Temperatura"))
 HORAS = 24
@@ -31,10 +32,7 @@ class Transmision:
 
 
 def a_local(ts) -> datetime | None:
-    if ts is None or pd.isna(ts):
-        return None
-    d = pd.Timestamp(ts).to_pydatetime()
-    return d if d.tzinfo else d.replace(tzinfo=TZ_LOCAL)
+    return None if ts is None or pd.isna(ts) else pd.Timestamp(ts).to_pydatetime()
 
 
 @lru_cache(maxsize=2)
@@ -64,6 +62,20 @@ def _fin(raw: pd.DataFrame) -> pd.Timestamp:
 def red_hasta() -> datetime | None:
     raw = _obs()
     return a_local(_fin(raw)) if not raw.empty else None
+
+
+@lru_cache(maxsize=2)
+def _mp10(key: str) -> pd.DataFrame:
+    raw = _crudas(key)
+    if raw.empty:
+        return pd.DataFrame(columns=["key", "estacion", "comuna", "pm10"])
+    vigentes = raw[raw["pm10"].notna() & (raw["hora"] >= _fin(raw) - pd.Timedelta(hours=HORAS_VIGENTE))]
+    return vigentes.sort_values("hora").drop_duplicates("key", keep="last")[["key", "estacion", "comuna", "pm10"]]
+
+
+def mp10() -> pd.DataFrame:
+    """Último MP10 de cada estación que lo midió en las últimas horas de la red, tenga o no MP2,5."""
+    return _mp10(series.data_key())
 
 
 def _estado(atraso_h: float | None) -> str:
@@ -113,7 +125,7 @@ def transmision(estacion: str) -> Transmision | None:
 def hace(momento: datetime | None) -> str:
     if momento is None:
         return "sin datos"
-    minutos = max(0, int((ahora_local() - momento).total_seconds() // 60))
+    minutos = max(0, int((ahora_local().timestamp() - momento.timestamp()) // 60))
     if minutos < 60:
         return f"hace {minutos} min"
     h, m = divmod(minutos, 60)
